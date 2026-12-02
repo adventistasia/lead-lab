@@ -122,6 +122,12 @@ class LearningSessionController
                     $videoUrl,
                     $request->getSchemeAndHttpHost(),
                 ),
+                ...($user->isAdmin() ? [
+                    'edit_fields' => [
+                        'session_date' => $learningSession->session_date?->toDateString(),
+                        'video_url' => $videoUrl ?? '',
+                    ],
+                ] : []),
                 'initial_tab' => $request->query('tab') === 'q-and-a'
                     ? 'q-and-a'
                     : 'materials',

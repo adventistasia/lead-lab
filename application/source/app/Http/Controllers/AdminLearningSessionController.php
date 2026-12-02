@@ -10,12 +10,15 @@ use Illuminate\Contracts\Validation\Validator as ValidatorContract;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use InvalidArgumentException;
+use RuntimeException;
+use Throwable;
 
 class AdminLearningSessionController
 {
@@ -43,15 +46,7 @@ class AdminLearningSessionController
                 'title' => $learningSession->title,
                 'season' => $learningSession->season,
                 'session_date' => $learningSession->session_date?->toDateString(),
-                'description' => $learningSession->description,
-                'video_url' => $learningSession->video_url ?? '',
-                'resources' => $learningSession->resources->map(
-                    fn (LearningResource $resource): array => [
-                        'id' => $resource->id,
-                        'title' => $resource->title,
-                        'size' => $resource->size,
-                    ],
-                )->values(),
+                ...$this->sessionEditFields($learningSession),
             ],
         ]);
     }
@@ -76,6 +71,7 @@ class AdminLearningSessionController
                 $season,
                 $dateFrom,
                 $dateTo,
+                includeEditFields: true,
             ),
             'seasons' => LearningSession::query()
                 ->distinct()
@@ -125,45 +121,98 @@ class AdminLearningSessionController
 
     public function update(Request $request, LearningSession $learningSession): RedirectResponse
     {
-        $validated = $this->validateSessionRequest(
-            $request,
-            $learningSession->resources()->count(),
-        );
+        $validatedRemovals = $request->validate([
+            'remove_resource_ids' => ['sometimes', 'array'],
+            'remove_resource_ids.*' => ['required', 'integer', 'distinct'],
+        ]);
+        $removalIds = $validatedRemovals['remove_resource_ids'] ?? [];
+        $uploadedPaths = [];
 
         try {
-            $videoUrl = YouTubeVideoReference::normalize($validated['video_url'] ?? null);
-        } catch (InvalidArgumentException $exception) {
-            throw ValidationException::withMessages([
-                'video_url' => $exception->getMessage(),
-            ]);
+            $removedPaths = DB::transaction(function () use ($request, $learningSession, $removalIds, &$uploadedPaths): array {
+                $learningSession = LearningSession::query()->lockForUpdate()->findOrFail($learningSession->id);
+                $removedResources = $learningSession->resources()->whereKey($removalIds)->get();
+
+                if ($removedResources->count() !== count($removalIds)) {
+                    throw ValidationException::withMessages([
+                        'remove_resource_ids' => 'One or more selected materials are no longer available for this session. Reopen the editor and try again.',
+                    ]);
+                }
+
+                $validated = $this->validateSessionRequest(
+                    $request,
+                    $learningSession->resources()->count() - $removedResources->count(),
+                );
+
+                try {
+                    $videoUrl = YouTubeVideoReference::normalize($validated['video_url'] ?? null);
+                } catch (InvalidArgumentException $exception) {
+                    throw ValidationException::withMessages([
+                        'video_url' => $exception->getMessage(),
+                    ]);
+                }
+
+                if ($learningSession->is_published) {
+                    $errors = $this->publicationValidationErrors([
+                        'title' => $validated['title'] ?? null,
+                        'season' => $validated['season'] ?? null,
+                        'session_date' => $validated['session_date'] ?? null,
+                        'description' => $validated['description'] ?? null,
+                    ]);
+
+                    if ($errors !== []) {
+                        throw ValidationException::withMessages($errors);
+                    }
+                }
+
+                $learningSession->update([
+                    'title' => $validated['title'],
+                    'season' => $validated['season'] ?? null,
+                    'session_date' => $validated['session_date'] ?? null,
+                    'description' => $validated['description'] ?? null,
+                    'video_url' => $videoUrl,
+                ]);
+
+                $this->storeResources($learningSession, $request, $uploadedPaths);
+                foreach ($removedResources as $resource) {
+                    ActivityLog::record($request->user(), 'resource_deleted', $learningSession, [
+                        'resource_id' => $resource->id,
+                        'resource_title' => $resource->title,
+                    ]);
+                    $resource->delete();
+                }
+
+                ActivityLog::record($request->user(), 'session_updated', $learningSession, [
+                    'resources_added' => count($this->resourceFiles($request)),
+                ]);
+
+                return $removedResources->pluck('stored_path')->all();
+            });
+        } catch (Throwable $exception) {
+            Storage::disk('local')->delete($uploadedPaths);
+
+            throw $exception;
         }
 
-        if ($learningSession->is_published) {
-            $errors = $this->publicationValidationErrors([
-                'title' => $validated['title'] ?? null,
-                'season' => $validated['season'] ?? null,
-                'session_date' => $validated['session_date'] ?? null,
-                'description' => $validated['description'] ?? null,
-            ]);
-
-            if ($errors !== []) {
-                throw ValidationException::withMessages($errors);
-            }
-        }
-
-        $learningSession->update([
-            'title' => $validated['title'],
-            'season' => $validated['season'] ?? null,
-            'session_date' => $validated['session_date'] ?? null,
-            'description' => $validated['description'] ?? null,
-            'video_url' => $videoUrl,
-        ]);
-
-        $this->storeResources($learningSession, $request);
-        ActivityLog::record($request->user(), 'session_updated', $learningSession, [
-            'resources_added' => count($this->resourceFiles($request)),
-        ]);
+        Storage::disk('local')->delete($removedPaths);
         $this->flashSuccess('Session changes saved.');
+
+        if ($request->input('return_to') === 'session') {
+            $parameters = ['learningSession' => $learningSession];
+            $tab = $request->query('tab');
+
+            if (in_array($tab, ['q-and-a', 'reflection'], true)) {
+                $parameters['tab'] = $tab;
+            }
+
+            return to_route('sessions.show', $parameters);
+        }
+
+        if ($request->input('return_to') === 'classroom') {
+            return to_route('admin.classroom.index', array_intersect_key($request->query(), array_flip([
+                'search', 'season', 'date_from', 'date_to',
+            ])));
+        }
 
         return to_route('admin.sessions.index');
     }
@@ -251,16 +300,18 @@ class AdminLearningSessionController
     }
 
     /**
-     * @return array<int, array{id: int, title: string, season: string|null, session_date: string|null, is_published: bool, is_archived: bool, resources_count: int, video_thumbnail_url: string|null}>
+     * @return array<int, array<string, mixed>>
      */
     private function sessionSummaries(
         string $search = '',
         string $season = '',
         ?string $dateFrom = null,
         ?string $dateTo = null,
+        bool $includeEditFields = false,
     ): array {
         return LearningSession::query()
             ->withCount('resources')
+            ->when($includeEditFields, fn ($query) => $query->with('resources:id,learning_session_id,title,size'))
             ->filterForClassroom($search, $season, $dateFrom, $dateTo)
             ->orderByDesc('session_date')
             ->get()
@@ -275,9 +326,26 @@ class AdminLearningSessionController
                 'video_thumbnail_url' => YouTubeVideoReference::thumbnailUrl(
                     $session->video_url,
                 ),
+                ...($includeEditFields ? $this->sessionEditFields($session) : []),
             ])
             ->values()
             ->all();
+    }
+
+    /** @return array<string, mixed> */
+    private function sessionEditFields(LearningSession $session): array
+    {
+        return [
+            'description' => $session->description,
+            'video_url' => $session->video_url ?? '',
+            'resources' => $session->resources->map(
+                fn (LearningResource $resource): array => [
+                    'id' => $resource->id,
+                    'title' => $resource->title,
+                    'size' => $resource->size,
+                ],
+            )->values(),
+        ];
     }
 
     /** @return array<string, mixed> */
@@ -331,12 +399,20 @@ class AdminLearningSessionController
         return $validator->validate();
     }
 
-    private function storeResources(LearningSession $session, Request $request): void
+    /** @param list<string> $storedPaths */
+    private function storeResources(LearningSession $session, Request $request, array &$storedPaths = []): void
     {
         foreach ($this->resourceFiles($request) as $file) {
+            $path = $file->store('lead-lab/resources', 'local');
+
+            if ($path === false) {
+                throw new RuntimeException('Unable to store a supporting material.');
+            }
+
+            $storedPaths[] = $path;
             $session->resources()->create([
                 'title' => $file->getClientOriginalName(),
-                'stored_path' => $file->store('lead-lab/resources'),
+                'stored_path' => $path,
                 'mime_type' => $file->getMimeType(),
                 'size' => $file->getSize(),
             ]);

@@ -54,7 +54,11 @@ class SuppressRedirectedActivityViews
             return null;
         }
 
-        if ($request->routeIs('sessions.questions.*', 'sessions.reflections.*')) {
+        if ($request->routeIs(
+            'sessions.questions.*',
+            'sessions.reflections.*',
+            'admin.sessions.update',
+        )) {
             $sessionId = $this->routeKey($request->route('learningSession'));
             $sessionUrl = $sessionId === null
                 ? null

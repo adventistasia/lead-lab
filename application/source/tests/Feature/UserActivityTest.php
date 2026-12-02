@@ -12,6 +12,7 @@ use App\Models\SessionQuestion;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class UserActivityTest extends TestCase
@@ -205,6 +206,44 @@ class UserActivityTest extends TestCase
 
         $this->actingAs($user)->get($sessionUrl)->assertOk();
         $this->assertSame(1, ActivityLog::query()->where('action', 'session_viewed')->count());
+    }
+
+    public function test_session_edit_redirects_do_not_add_a_session_view(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $session = LearningSession::factory()->create(['is_published' => false]);
+        $sessionUrl = route('sessions.show', [$session, 'tab' => 'q-and-a']);
+        $updateUrl = route('admin.sessions.update', [
+            $session,
+            'return_to' => 'session',
+            'tab' => 'q-and-a',
+        ]);
+        $views = ActivityLog::query()
+            ->where('actor_id', $admin->id)
+            ->where('subject_id', $session->id)
+            ->where('action', 'session_viewed');
+
+        $this->actingAs($admin)->get($sessionUrl)->assertOk();
+        $this->assertSame(1, $views->count());
+
+        $this->from($sessionUrl)->followingRedirects()
+            ->patch($updateUrl, ['title' => 'Updated session'])
+            ->assertOk()
+            ->assertSessionHasNoErrors();
+        $this->assertSame('Updated session', $session->fresh()->title);
+        $this->assertSame(1, $views->count());
+
+        $this->from($sessionUrl)->followingRedirects()
+            ->patch($updateUrl, ['title' => ''])
+            ->assertOk()
+            ->assertInertia(fn (Assert $assert) => $assert
+                ->component('sessions/show')
+                ->has('errors.title'),
+            );
+        $this->assertSame(1, $views->count());
+
+        $this->get($sessionUrl)->assertOk();
+        $this->assertSame(2, $views->count());
     }
 
     public function test_calendar_edit_redirect_does_not_add_a_calendar_view(): void
