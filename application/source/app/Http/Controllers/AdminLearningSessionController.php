@@ -397,6 +397,7 @@ class AdminLearningSessionController
         return $validator->validate();
     }
 
+    /** @param list<string> $storedPaths */
     private function storeResources(LearningSession $session, Request $request, array &$storedPaths = []): void
     {
         foreach ($this->resourceFiles($request) as $file) {
