@@ -1,5 +1,7 @@
 import { Head, Link, usePage } from '@inertiajs/react';
-import { ArrowLeft, Download, FileText, Play } from 'lucide-react';
+import { ArrowLeft, Download, FileText, Pencil, Play } from 'lucide-react';
+import { useState } from 'react';
+import { SessionFormDialog } from '@/components/session-form-dialog';
 import { SessionQna } from '@/components/session-q-and-a';
 import type { SessionQuestion } from '@/components/session-q-and-a';
 import { SessionReflection } from '@/components/session-reflection';
@@ -17,6 +19,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { YouTubePlayer } from '@/components/youtube-player';
 import { dashboard } from '@/routes';
 import { index as adminClassroom } from '@/routes/admin/classroom';
+import { update } from '@/routes/admin/sessions';
 import { index as classroom } from '@/routes/classroom';
 
 type SessionResource = {
@@ -33,6 +36,10 @@ type Session = {
     session_date: string;
     description: string;
     video_embed_url: string | null;
+    edit_fields?: {
+        session_date: string | null;
+        video_url: string;
+    };
     initial_tab: 'materials' | 'q-and-a';
     resources: SessionResource[];
     questions: SessionQuestion[];
@@ -41,6 +48,9 @@ type Session = {
 
 export default function SessionShow({ session }: { session: Session }) {
     const { auth } = usePage().props;
+    const [editTrigger, setEditTrigger] = useState<HTMLButtonElement | null>(
+        null,
+    );
     const classroomHref =
         auth.user.role === 'admin' ? adminClassroom() : classroom();
 
@@ -60,9 +70,24 @@ export default function SessionShow({ session }: { session: Session }) {
                         <Badge variant="secondary">{session.season}</Badge>
                         <Badge variant="outline">{session.session_date}</Badge>
                     </div>
-                    <h1 className="max-w-3xl text-3xl font-semibold tracking-tight md:text-4xl">
-                        {session.title}
-                    </h1>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                        <h1 className="max-w-3xl text-3xl font-semibold tracking-tight md:text-4xl">
+                            {session.title}
+                        </h1>
+                        {session.edit_fields && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                aria-haspopup="dialog"
+                                onClick={(event) =>
+                                    setEditTrigger(event.currentTarget)
+                                }
+                            >
+                                <Pencil data-icon="inline-start" />
+                                Edit session
+                            </Button>
+                        )}
+                    </div>
                     <p className="max-w-2xl text-base leading-8 text-muted-foreground">
                         {session.description}
                     </p>
@@ -187,6 +212,22 @@ export default function SessionShow({ session }: { session: Session }) {
                         </CardContent>
                     </Card>
                 </div>
+                {editTrigger && session.edit_fields && (
+                    <SessionFormDialog
+                        session={{ ...session, ...session.edit_fields }}
+                        submissionUrl={update.url(session.id, {
+                            query: {
+                                return_to: 'session',
+                                tab:
+                                    session.initial_tab === 'q-and-a'
+                                        ? 'q-and-a'
+                                        : undefined,
+                            },
+                        })}
+                        restoreFocusTo={editTrigger}
+                        onClose={() => setEditTrigger(null)}
+                    />
+                )}
             </div>
         </>
     );
