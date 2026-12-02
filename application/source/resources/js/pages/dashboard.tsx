@@ -60,7 +60,7 @@ type SessionSummary = {
 
 type CommunityUpdate = {
     id: string;
-    type: 'question' | 'answer';
+    type: 'question' | 'answer' | 'reflection';
     author: string;
     text: string;
     time: string;
@@ -134,7 +134,6 @@ export default function Dashboard({
         description: session.description,
         thumbnailUrl: session.video_thumbnail_url,
     }));
-    const displayedCommunityUpdates = community_updates.slice(0, 3);
     const classroomHref = is_admin ? adminClassroom() : classroom();
     const nextEvent = upcoming_events[0];
     const [isEventDialogOpen, setIsEventDialogOpen] = useState(false);
@@ -356,55 +355,57 @@ export default function Dashboard({
                                 <div className="flex flex-col gap-1.5">
                                     <CardTitle>Community pulse</CardTitle>
                                     <CardDescription>
-                                        Recent Q&amp;A activity from your
+                                        Recent Q&amp;A and reflections from your
                                         cohort.
                                     </CardDescription>
                                 </div>
                                 <MessageSquareText className="size-5 text-muted-foreground" />
                             </div>
                         </CardHeader>
-                        <CardContent className="flex flex-col gap-4">
-                            {displayedCommunityUpdates.length === 0 ? (
+                        <CardContent
+                            role="region"
+                            aria-label="Recent community activity"
+                            tabIndex={community_updates.length ? 0 : undefined}
+                            className="flex max-h-92 flex-col gap-3 overflow-y-auto overscroll-y-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                        >
+                            {community_updates.length === 0 ? (
                                 <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-                                    No Q&amp;A activity yet.
+                                    No questions, answers, or reflections yet.
                                 </p>
                             ) : (
-                                displayedCommunityUpdates.map(
-                                    (update, index) => (
-                                        <div
-                                            key={update.id}
-                                            className="flex flex-col gap-4"
-                                        >
-                                            <div className="flex items-start gap-3">
-                                                <Avatar className="size-9">
-                                                    <AvatarFallback className="bg-secondary text-xs font-semibold text-secondary-foreground">
-                                                        {initials(
-                                                            update.author,
-                                                        )}
-                                                    </AvatarFallback>
-                                                </Avatar>
-                                                <div className="flex min-w-0 flex-1 flex-col gap-1">
-                                                    <p className="text-sm font-medium">
-                                                        {update.author}
-                                                    </p>
-                                                    <Link
-                                                        href={update.url}
-                                                        className="text-sm leading-6 text-muted-foreground hover:text-foreground hover:underline"
-                                                    >
-                                                        {update.text}
-                                                    </Link>
-                                                    <p className="text-xs text-muted-foreground">
-                                                        {update.session_title} ·{' '}
-                                                        {update.time}
-                                                    </p>
-                                                </div>
+                                community_updates.map((update, index) => (
+                                    <div
+                                        key={update.id}
+                                        className="flex shrink-0 flex-col gap-3"
+                                    >
+                                        <div className="flex items-start gap-3">
+                                            <Avatar className="size-9">
+                                                <AvatarFallback className="bg-secondary text-xs font-semibold text-secondary-foreground">
+                                                    {initials(update.author)}
+                                                </AvatarFallback>
+                                            </Avatar>
+                                            <div className="flex min-w-0 flex-1 flex-col gap-1">
+                                                <p className="text-sm font-medium">
+                                                    {update.author}
+                                                </p>
+                                                <Link
+                                                    href={update.url}
+                                                    className="text-sm leading-5 wrap-anywhere text-muted-foreground hover:text-foreground hover:underline"
+                                                >
+                                                    {update.text}
+                                                </Link>
+                                                <p className="text-xs text-muted-foreground">
+                                                    {update.session_title} ·{' '}
+                                                    {update.time}
+                                                </p>
                                             </div>
-                                            {index <
-                                                displayedCommunityUpdates.length -
-                                                    1 && <Separator />}
                                         </div>
-                                    ),
-                                )
+                                        {index <
+                                            community_updates.length - 1 && (
+                                            <Separator />
+                                        )}
+                                    </div>
+                                ))
                             )}
                         </CardContent>
                     </Card>

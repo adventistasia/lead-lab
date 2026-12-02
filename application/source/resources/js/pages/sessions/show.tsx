@@ -40,7 +40,7 @@ type Session = {
         session_date: string | null;
         video_url: string;
     };
-    initial_tab: 'materials' | 'q-and-a';
+    initial_tab: 'materials' | 'q-and-a' | 'reflection';
     resources: SessionResource[];
     questions: SessionQuestion[];
     reflections: SessionReflectionEntry[];

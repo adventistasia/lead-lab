@@ -177,13 +177,13 @@ class DashboardTest extends TestCase
             );
     }
 
-    public function test_dashboard_shows_only_the_three_most_recent_q_and_a_activities(): void
+    public function test_dashboard_shows_the_ten_most_recent_questions_answers_and_reflections(): void
     {
         $user = User::factory()->create();
         $session = LearningSession::factory()->create();
         $base = now();
 
-        $questions = collect(range(1, 4))->map(function (int $number) use (
+        $questions = collect(range(1, 12))->map(function (int $number) use (
             $session,
             $user,
             $base,
@@ -212,11 +212,36 @@ class DashboardTest extends TestCase
             'updated_at' => $answerCreatedAt,
         ])->saveQuietly();
 
+        $reflection = $session->reflections()->create([
+            'user_id' => $user->id,
+            'body' => 'A recent reflection.',
+        ]);
+        $reflection->forceFill([
+            'created_at' => $base->copy()->subMinutes(2),
+            'updated_at' => $base->copy()->subMinutes(2),
+        ])->saveQuietly();
+
+        $hiddenSessions = [
+            LearningSession::factory()->create(['is_published' => false]),
+            LearningSession::factory()->create(['archived_at' => $base]),
+        ];
+        foreach ($hiddenSessions as $hiddenSession) {
+            $hiddenSession->reflections()->create([
+                'user_id' => $user->id,
+                'body' => 'A reflection from a hidden session.',
+            ]);
+        }
+
+        $reflectionUrl = route('sessions.show', [
+            'learningSession' => $session,
+            'tab' => 'reflection',
+        ]);
+
         $this->actingAs($user)
             ->get(route('dashboard'))
             ->assertInertia(fn (Assert $assert) => $assert
                 ->component('dashboard')
-                ->has('community_updates', 3)
+                ->has('community_updates', 10)
                 ->where('community_updates.0.type', 'answer')
                 ->where('community_updates.0.text', 'Answered: A recent answer.')
                 ->where(
@@ -226,8 +251,21 @@ class DashboardTest extends TestCase
                         'tab' => 'q-and-a',
                     ])."#question-{$oldestQuestion->id}",
                 )
-                ->where('community_updates.1.text', 'Asked: Question 4')
-                ->where('community_updates.2.text', 'Asked: Question 3'),
+                ->where('community_updates.1.type', 'reflection')
+                ->where('community_updates.1.text', 'Reflected: A recent reflection.')
+                ->where('community_updates.1.author', $user->name)
+                ->where('community_updates.1.session_title', $session->title)
+                ->where('community_updates.1.url', $reflectionUrl)
+                ->where('community_updates.2.type', 'question')
+                ->where('community_updates.2.text', 'Asked: Question 12')
+                ->where('community_updates.9.text', 'Asked: Question 5'),
+            );
+
+        $this->get($reflectionUrl)
+            ->assertInertia(fn (Assert $assert) => $assert
+                ->component('sessions/show')
+                ->where('session.initial_tab', 'reflection')
+                ->where('session.reflections.0.id', $reflection->id),
             );
     }
 }
