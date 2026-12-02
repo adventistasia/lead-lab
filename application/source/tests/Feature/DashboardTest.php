@@ -29,7 +29,8 @@ class DashboardTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $assert) => $assert
                 ->component('dashboard')
-                ->where('is_admin', false),
+                ->where('is_admin', false)
+                ->where('metrics.reflections', 0),
             );
     }
 
@@ -64,6 +65,41 @@ class DashboardTest extends TestCase
                 ->where('sessions.2.id', $sessions[2]->id)
                 ->where('sessions.3.id', $sessions[3]->id)
                 ->where('sessions.4.id', $sessions[4]->id),
+            );
+    }
+
+    public function test_dashboard_counts_reflections_across_sessions_the_viewer_can_access(): void
+    {
+        $user = User::factory()->create();
+        $admin = User::factory()->create(['role' => 'admin']);
+        $firstSession = LearningSession::factory()->create();
+        $secondSession = LearningSession::factory()->create();
+        $draftSession = LearningSession::factory()->create(['is_published' => false]);
+        $archivedSession = LearningSession::factory()->create(['archived_at' => now()]);
+        LearningSession::factory()->create();
+
+        foreach ([$firstSession, $secondSession, $draftSession, $archivedSession] as $session) {
+            $session->reflections()->create([
+                'user_id' => $user->id,
+                'body' => 'A member reflection.',
+            ]);
+        }
+
+        $firstSession->reflections()->create([
+            'user_id' => $admin->id,
+            'body' => 'A second reflection.',
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('dashboard'))
+            ->assertInertia(fn (Assert $assert) => $assert
+                ->where('metrics.reflections', 3),
+            );
+
+        $this->actingAs($admin)
+            ->get(route('dashboard'))
+            ->assertInertia(fn (Assert $assert) => $assert
+                ->where('metrics.reflections', 5),
             );
     }
 

@@ -22,7 +22,8 @@ class DashboardController
 
     public function __invoke(Request $request): Response
     {
-        $timezone = $request->user()->effectiveTimezone();
+        $user = $request->user();
+        $timezone = $user->effectiveTimezone();
 
         $visibleSession = static function (Builder $query): void {
             $query
@@ -34,7 +35,13 @@ class DashboardController
             ->where('is_published', true)
             ->whereNull('archived_at');
 
+        $reflections = SessionReflection::query();
+        if (! $user->isAdmin()) {
+            $reflections->whereHas('learningSession', $visibleSession);
+        }
+
         $metrics = [
+            'reflections' => $reflections->count(),
             'sessions_ready' => (clone $visibleSessions)->count(),
             'active_members' => User::query()
                 ->where('is_active', true)
@@ -203,9 +210,9 @@ class DashboardController
             'upcoming_events' => $upcomingEvents,
             'announcements' => $announcements,
             'timezone' => $timezone,
-            'timezone_label' => $request->user()->effectiveTimezoneLabel(),
+            'timezone_label' => $user->effectiveTimezoneLabel(),
             'community_updates' => $communityUpdates,
-            'is_admin' => $request->user()->isAdmin(),
+            'is_admin' => $user->isAdmin(),
         ]);
     }
 }

@@ -1,5 +1,5 @@
 import type { InertiaForm } from '@inertiajs/react';
-import { FileText, Trash2 } from 'lucide-react';
+import { FileText, Trash2, Undo2 } from 'lucide-react';
 import type { ChangeEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -35,6 +35,8 @@ type SessionFormFieldsProps = {
     existingResources?: SessionResource[];
     onRemoveResource?: (resource: SessionResource) => void;
     removingResourceId?: number | null;
+    stagedRemoval?: { ids: number[]; onChange: (ids: number[]) => void };
+    removalError?: string;
 };
 
 const resourceErrorKey = (key: string) =>
@@ -59,7 +61,11 @@ export function SessionFormFields({
     existingResources = [],
     onRemoveResource,
     removingResourceId = null,
+    stagedRemoval,
+    removalError,
 }: SessionFormFieldsProps) {
+    const removalIds = stagedRemoval?.ids ?? [];
+    const retainedCount = existingResources.length - removalIds.length;
     const resourceErrors = Object.entries(form.errors)
         .filter(([key]) => resourceErrorKey(key))
         .map(([, message]) => message)
@@ -73,14 +79,12 @@ export function SessionFormFields({
         form.clearErrors(...keys);
     };
 
-    const handleResourceChange = (event: ChangeEvent<HTMLInputElement>) => {
-        const resources = Array.from(event.target.files ?? []);
+    const validateResources = (resources: File[], existingCount: number) => {
         const oversizedResource = resources.find(
             (resource) => resource.size > MAX_RESOURCE_SIZE_BYTES,
         );
 
         clearResourceErrors();
-        form.setData('resources', resources);
 
         if (oversizedResource) {
             form.setError(
@@ -92,14 +96,33 @@ export function SessionFormFields({
         }
 
         if (
-            existingResources.length + resources.length >
-            MAX_SESSION_RESOURCES
+            resources.length >
+            Math.max(0, MAX_SESSION_RESOURCES - existingCount)
         ) {
             form.setError(
                 'resources',
                 'A session can have no more than 10 supporting materials. Select fewer files for this batch or remove an existing material.',
             );
         }
+    };
+
+    const handleResourceChange = (event: ChangeEvent<HTMLInputElement>) => {
+        const resources = Array.from(event.target.files ?? []);
+
+        form.setData('resources', resources);
+        validateResources(resources, retainedCount);
+    };
+
+    const toggleRemoval = (id: number) => {
+        const ids = removalIds.includes(id)
+            ? removalIds.filter((removedId) => removedId !== id)
+            : [...removalIds, id];
+
+        stagedRemoval?.onChange(ids);
+        validateResources(
+            form.data.resources,
+            existingResources.length - ids.length,
+        );
     };
 
     return (
@@ -210,11 +233,8 @@ export function SessionFormFields({
                 />
                 <FieldDescription className="break-words">
                     Select up to{' '}
-                    {Math.max(
-                        0,
-                        MAX_SESSION_RESOURCES - existingResources.length,
-                    )}{' '}
-                    files for this batch. Each file can be up to 50 MB. Accepted
+                    {Math.max(0, MAX_SESSION_RESOURCES - retainedCount)} files
+                    for this batch. Each file can be up to 50 MB. Accepted
                     formats: PDF, DOC, DOCX, TXT, PPT, PPTX, JPG, JPEG, PNG, and
                     WEBP. Stored outside the public web directory and downloaded
                     through an authenticated route.
@@ -224,37 +244,72 @@ export function SessionFormFields({
                         <p className="text-sm font-medium">
                             Current supporting materials
                         </p>
-                        {existingResources.map((resource) => (
-                            <div
-                                key={resource.id}
-                                className="flex min-w-0 flex-wrap items-start gap-3"
-                            >
-                                <FileText className="size-4 shrink-0 text-muted-foreground" />
-                                <div className="min-w-0 flex-1">
-                                    <p className="text-sm break-words">
-                                        {resource.title}
-                                    </p>
-                                    <p className="text-xs text-muted-foreground">
-                                        {resource.size
-                                            ? formatFileSize(resource.size)
-                                            : 'Size unavailable'}
-                                    </p>
-                                </div>
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="ghost"
-                                    className="shrink-0"
-                                    disabled={removingResourceId !== null}
-                                    onClick={() => onRemoveResource?.(resource)}
+                        {existingResources.map((resource) => {
+                            const marked = removalIds.includes(resource.id);
+
+                            return (
+                                <div
+                                    key={resource.id}
+                                    className="flex min-w-0 flex-wrap items-start gap-3"
                                 >
-                                    <Trash2 data-icon="inline-start" />
-                                    Remove
-                                </Button>
-                            </div>
-                        ))}
+                                    <FileText className="size-4 shrink-0 text-muted-foreground" />
+                                    <div className="min-w-0 flex-1">
+                                        <p className="text-sm break-words">
+                                            {resource.title}
+                                        </p>
+                                        <p className="text-xs text-muted-foreground">
+                                            {resource.size
+                                                ? formatFileSize(resource.size)
+                                                : 'Size unavailable'}
+                                        </p>
+                                    </div>
+                                    {marked && (
+                                        <span className="text-xs text-muted-foreground">
+                                            Will be removed when saved
+                                        </span>
+                                    )}
+                                    {stagedRemoval && (
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="ghost"
+                                            disabled={form.processing}
+                                            aria-label={`${marked ? 'Undo removal of' : 'Remove'} ${resource.title}`}
+                                            onClick={() =>
+                                                toggleRemoval(resource.id)
+                                            }
+                                        >
+                                            {marked ? (
+                                                <Undo2 data-icon="inline-start" />
+                                            ) : (
+                                                <Trash2 data-icon="inline-start" />
+                                            )}
+                                            {marked ? 'Undo' : 'Remove'}
+                                        </Button>
+                                    )}
+                                    {onRemoveResource && (
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="ghost"
+                                            className="shrink-0"
+                                            disabled={
+                                                removingResourceId !== null
+                                            }
+                                            onClick={() =>
+                                                onRemoveResource(resource)
+                                            }
+                                        >
+                                            <Trash2 data-icon="inline-start" />
+                                            Remove
+                                        </Button>
+                                    )}
+                                </div>
+                            );
+                        })}
                     </div>
                 )}
+                {removalError && <FieldError>{removalError}</FieldError>}
                 {form.data.resources.length > 0 && (
                     <div className="min-w-0 rounded-lg border border-dashed">
                         <p className="px-3 py-3 text-sm font-medium">

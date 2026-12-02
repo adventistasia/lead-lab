@@ -682,6 +682,77 @@ class LeadLabAccessTest extends TestCase
         $this->assertSame('Original batch session title', $session->refresh()->title);
     }
 
+    public function test_classroom_update_can_replace_a_marked_material_at_the_limit(): void
+    {
+        Storage::fake('local');
+        $admin = User::factory()->create(['role' => 'admin']);
+        $session = LearningSession::factory()->create(['is_published' => false]);
+
+        for ($index = 1; $index <= 10; $index++) {
+            $path = "lead-lab/resources/handout-{$index}.txt";
+            Storage::disk('local')->put($path, 'Handout');
+            $session->resources()->create([
+                'title' => "handout-{$index}.txt",
+                'stored_path' => $path,
+                'mime_type' => 'text/plain',
+                'size' => 7,
+            ]);
+        }
+
+        $removed = $session->resources()->where('title', 'handout-1.txt')->firstOrFail();
+        $classroom = route('admin.classroom.index');
+        $update = route('admin.sessions.update', [$session, 'return_to' => 'classroom']);
+
+        $this->actingAs($admin)->from($classroom)->post($update, [
+            '_method' => 'PATCH',
+            'title' => '',
+            'remove_resource_ids' => [$removed->id],
+        ])->assertSessionHasErrors('title');
+
+        $this->assertDatabaseHas('learning_resources', ['id' => $removed->id]);
+        Storage::disk('local')->assertExists($removed->stored_path);
+
+        $this->post($update, [
+            '_method' => 'PATCH',
+            'title' => 'Updated materials',
+            'remove_resource_ids' => [$removed->id],
+            'resources' => [UploadedFile::fake()->createWithContent('replacement.txt', 'Replacement')],
+        ])->assertRedirect($classroom)->assertSessionHasNoErrors();
+
+        $this->assertDatabaseMissing('learning_resources', ['id' => $removed->id]);
+        Storage::disk('local')->assertMissing($removed->stored_path);
+        Storage::disk('local')->assertExists('lead-lab/resources/handout-2.txt');
+        $replacement = $session->resources()->where('title', 'replacement.txt')->firstOrFail();
+        Storage::disk('local')->assertExists($replacement->stored_path);
+        $this->assertSame(10, $session->resources()->count());
+        $this->assertSame('Updated materials', $session->refresh()->title);
+    }
+
+    public function test_classroom_update_rejects_removal_of_another_sessions_material(): void
+    {
+        Storage::fake('local');
+        $admin = User::factory()->create(['role' => 'admin']);
+        $session = LearningSession::factory()->create(['is_published' => false]);
+        $otherSession = LearningSession::factory()->create();
+        $path = 'lead-lab/resources/other-session.txt';
+        Storage::disk('local')->put($path, 'Other session');
+        $resource = $otherSession->resources()->create([
+            'title' => 'other-session.txt',
+            'stored_path' => $path,
+            'mime_type' => 'text/plain',
+            'size' => 13,
+        ]);
+
+        $this->actingAs($admin)->patch(route('admin.sessions.update', $session), [
+            'title' => 'Rejected update',
+            'remove_resource_ids' => [$resource->id],
+        ])->assertSessionHasErrors('remove_resource_ids');
+
+        $this->assertDatabaseHas('learning_resources', ['id' => $resource->id]);
+        Storage::disk('local')->assertExists($path);
+        $this->assertSame($session->title, $session->fresh()->title);
+    }
+
     public function test_admin_can_remove_one_supporting_material(): void
     {
         Storage::fake('local');
@@ -900,6 +971,39 @@ class LeadLabAccessTest extends TestCase
         ]);
     }
 
+    public function test_admin_can_edit_from_the_session_page_and_return_to_it(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $session = LearningSession::factory()->create([
+            'is_published' => false,
+            'session_date' => '2026-11-25',
+            'video_url' => 'https://www.youtube.com/watch?v=abc123XYZ01',
+        ]);
+        $show = route('sessions.show', [$session, 'tab' => 'q-and-a']);
+
+        $this->actingAs($admin)->get($show)
+            ->assertInertia(fn (Assert $assert) => $assert
+                ->component('sessions/show')
+                ->where('session.edit_fields.session_date', '2026-11-25')
+                ->where('session.edit_fields.video_url', $session->video_url),
+            );
+
+        $this->patch(route('admin.sessions.update', [
+            $session,
+            'return_to' => 'session',
+            'tab' => 'q-and-a',
+        ]), ['title' => 'Revised session title'])->assertRedirect($show);
+
+        $this->assertSame('Revised session title', $session->fresh()->title);
+
+        $this->patch(route('admin.sessions.update', [
+            $session,
+            'return_to' => 'session',
+            'tab' => 'reflection',
+        ]), ['title' => 'Revised again'])
+            ->assertRedirect(route('sessions.show', [$session, 'tab' => 'reflection']));
+    }
+
     public function test_participants_can_view_published_sessions_and_download_resources(): void
     {
         Storage::fake('local');
@@ -927,6 +1031,7 @@ class LeadLabAccessTest extends TestCase
         $page->assertOk();
         $page->assertInertia(fn (Assert $assert) => $assert
             ->component('sessions/show')
+            ->missing('session.edit_fields')
             ->where(
                 'session.video_embed_url',
                 'https://www.youtube-nocookie.com/embed/abc123XYZ01?controls=0&rel=0&playsinline=1&iv_load_policy=3&enablejsapi=1&origin=http%3A%2F%2Flocalhost%3A8000',
