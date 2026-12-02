@@ -3,6 +3,8 @@
 
 Project: Lead Hub portal (repository identity: `lead-lab`)
 
+**2026-12-02 — Session return navigation.** The session page now shows **Back to classroom** in place of **Back to home**. Local Chrome QA confirmed that participants and administrators could each open a recording from Classroom and return to the correct list. Participants returned to `/classroom` and administrators returned to `/admin/classroom`. [Portal reference](../../docs/reference/portal-reference.md)
+
 Matic plan-control recorded on 2026-09-30 for issue #53 (Feat: make active user status more obvious and prevent accidental access revocation): the bounded UI safeguard is tracked under CHG-46 (Separate administrator member lists by account state) and RQ-09 (Administrators must approve, grant, revoke, and restore participant access). No new change record is required because account-state logic, routes, data, authorization, infrastructure, and schedule baseline remain unchanged.
 
 Matic Reconcile recorded on 2026-09-30 for issue #53 (Feat: make active user status more obvious and prevent accidental access revocation): CHG-46 (Separate administrator member lists by account state) remains Closed with no baseline change. The local correction changed only Members-page presentation and confirmation flow; server contracts, account-state logic, authorization, data, infrastructure, and schedule baseline remain unchanged. Local verification passed; target-environment and release acceptance remain separate.
