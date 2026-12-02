@@ -7,6 +7,7 @@ use App\Models\CalendarEvent;
 use App\Models\LearningSession;
 use App\Models\SessionAnswer;
 use App\Models\SessionQuestion;
+use App\Models\SessionReflection;
 use App\Models\User;
 use App\Support\YouTubeVideoReference;
 use Illuminate\Database\Eloquent\Builder;
@@ -17,6 +18,8 @@ use Inertia\Response;
 
 class DashboardController
 {
+    private const COMMUNITY_UPDATE_LIMIT = 10;
+
     public function __invoke(Request $request): Response
     {
         $timezone = $request->user()->effectiveTimezone();
@@ -116,7 +119,7 @@ class DashboardController
             ->with(['user:id,name', 'learningSession:id,title'])
             ->orderByDesc('created_at')
             ->orderByDesc('id')
-            ->limit(3)
+            ->limit(self::COMMUNITY_UPDATE_LIMIT)
             ->get()
             ->map(fn (SessionQuestion $question): array => [
                 'id' => "question-{$question->id}",
@@ -141,7 +144,7 @@ class DashboardController
             ])
             ->orderByDesc('created_at')
             ->orderByDesc('id')
-            ->limit(3)
+            ->limit(self::COMMUNITY_UPDATE_LIMIT)
             ->get()
             ->map(fn (SessionAnswer $answer): array => [
                 'id' => "answer-{$answer->id}",
@@ -157,10 +160,32 @@ class DashboardController
                 '_sort' => $answer->created_at->getTimestamp(),
             ]);
 
+        $reflectionActivities = SessionReflection::query()
+            ->whereHas('learningSession', $visibleSession)
+            ->with(['user:id,name', 'learningSession:id,title'])
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->limit(self::COMMUNITY_UPDATE_LIMIT)
+            ->get()
+            ->map(fn (SessionReflection $reflection): array => [
+                'id' => "reflection-{$reflection->id}",
+                'type' => 'reflection',
+                'author' => $reflection->user->name,
+                'text' => 'Reflected: '.Str::limit($reflection->body, 160),
+                'time' => $reflection->created_at->diffForHumans(),
+                'session_title' => $reflection->learningSession->title,
+                'url' => route('sessions.show', [
+                    'learningSession' => $reflection->learningSession,
+                    'tab' => 'reflection',
+                ]),
+                '_sort' => $reflection->created_at->getTimestamp(),
+            ]);
+
         $communityUpdates = $questionActivities
             ->concat($answerActivities)
+            ->concat($reflectionActivities)
             ->sortByDesc(fn (array $activity): int => $activity['_sort'])
-            ->take(3)
+            ->take(self::COMMUNITY_UPDATE_LIMIT)
             ->values()
             ->map(fn (array $activity): array => [
                 'id' => $activity['id'],

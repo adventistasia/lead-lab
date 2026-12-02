@@ -122,9 +122,11 @@ class LearningSessionController
                     $videoUrl,
                     $request->getSchemeAndHttpHost(),
                 ),
-                'initial_tab' => $request->query('tab') === 'q-and-a'
-                    ? 'q-and-a'
-                    : 'materials',
+                'initial_tab' => match ($request->query('tab')) {
+                    'q-and-a' => 'q-and-a',
+                    'reflection' => 'reflection',
+                    default => 'materials',
+                },
                 'resources' => $learningSession->resources->map(fn ($resource): array => [
                     'id' => $resource->id,
                     'title' => $resource->title,
