@@ -1,4 +1,4 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 import { ArrowLeft, Download, FileText, Play } from 'lucide-react';
 import { SessionQna } from '@/components/session-q-and-a';
 import type { SessionQuestion } from '@/components/session-q-and-a';
@@ -16,6 +16,8 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { YouTubePlayer } from '@/components/youtube-player';
 import { dashboard } from '@/routes';
+import { index as adminClassroom } from '@/routes/admin/classroom';
+import { index as classroom } from '@/routes/classroom';
 
 type SessionResource = {
     id: number;
@@ -38,14 +40,18 @@ type Session = {
 };
 
 export default function SessionShow({ session }: { session: Session }) {
+    const { auth } = usePage().props;
+    const classroomHref =
+        auth.user.role === 'admin' ? adminClassroom() : classroom();
+
     return (
         <>
             <Head title={session.title} />
             <div className="flex min-w-0 flex-1 flex-col gap-8 p-4 md:p-8">
                 <Button asChild variant="ghost" className="w-fit">
-                    <Link href={dashboard()}>
+                    <Link href={classroomHref}>
                         <ArrowLeft data-icon="inline-start" />
-                        Back to home
+                        Back to classroom
                     </Link>
                 </Button>
 
