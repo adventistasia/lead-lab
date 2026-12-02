@@ -219,8 +219,8 @@ export default function SessionShow({ session }: { session: Session }) {
                             query: {
                                 return_to: 'session',
                                 tab:
-                                    session.initial_tab === 'q-and-a'
-                                        ? 'q-and-a'
+                                    session.initial_tab !== 'materials'
+                                        ? session.initial_tab
                                         : undefined,
                             },
                         })}

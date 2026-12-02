@@ -199,8 +199,10 @@ class AdminLearningSessionController
 
         if ($request->input('return_to') === 'session') {
             $parameters = ['learningSession' => $learningSession];
-            if ($request->query('tab') === 'q-and-a') {
-                $parameters['tab'] = 'q-and-a';
+            $tab = $request->query('tab');
+
+            if (in_array($tab, ['q-and-a', 'reflection'], true)) {
+                $parameters['tab'] = $tab;
             }
 
             return to_route('sessions.show', $parameters);

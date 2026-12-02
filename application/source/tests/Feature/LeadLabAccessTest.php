@@ -995,6 +995,13 @@ class LeadLabAccessTest extends TestCase
         ]), ['title' => 'Revised session title'])->assertRedirect($show);
 
         $this->assertSame('Revised session title', $session->fresh()->title);
+
+        $this->patch(route('admin.sessions.update', [
+            $session,
+            'return_to' => 'session',
+            'tab' => 'reflection',
+        ]), ['title' => 'Revised again'])
+            ->assertRedirect(route('sessions.show', [$session, 'tab' => 'reflection']));
     }
 
     public function test_participants_can_view_published_sessions_and_download_resources(): void
