@@ -10,6 +10,7 @@ import {
     MessageSquareText,
     Play,
     Plus,
+    PenLine,
     Radio,
     UsersRound,
 } from 'lucide-react';
@@ -69,6 +70,7 @@ type CommunityUpdate = {
 
 type DashboardMetrics = {
     sessions_ready: number;
+    reflections: number;
     active_members: number;
     community_activity: number;
 };
@@ -102,6 +104,7 @@ const formatSessionDate = (value: string): string => {
 export default function Dashboard({
     metrics = {
         sessions_ready: 0,
+        reflections: 0,
         active_members: 0,
         community_activity: 0,
     },
@@ -153,12 +156,10 @@ export default function Dashboard({
             icon: MessageSquareText,
         },
         {
-            label: 'Upcoming events',
-            value: nextEvent ? formatEventDate(nextEvent, timezone) : 'None',
-            detail: nextEvent
-                ? nextEvent.title
-                : 'No events have been scheduled',
-            icon: CalendarDays,
+            label: 'Reflections',
+            value: metrics.reflections,
+            detail: 'Member Reflections',
+            icon: PenLine,
         },
         {
             label: 'Active members',
