@@ -135,8 +135,11 @@ export default function SessionShow({ session }: { session: Session }) {
                                 defaultValue={session.initial_tab}
                                 className="min-w-0 gap-4"
                             >
-                                <TabsList className="grid w-full grid-cols-3">
-                                    <TabsTrigger value="materials">
+                                <TabsList className="grid min-h-9 w-full grid-cols-[minmax(min(9rem,45%),1fr)_repeat(2,minmax(min-content,1fr))] *:h-auto *:self-stretch group-data-[orientation=horizontal]/tabs:h-auto">
+                                    <TabsTrigger
+                                        value="materials"
+                                        className="whitespace-normal"
+                                    >
                                         Session Materials
                                     </TabsTrigger>
                                     <TabsTrigger value="q-and-a">
