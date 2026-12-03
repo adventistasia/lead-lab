@@ -512,7 +512,7 @@ export default function AdminAnnouncements({
                                                 >
                                                     <Link href={edit(item.id)}>
                                                         <Pencil data-icon="inline-start" />
-                                                        Edit
+                                                        Open
                                                     </Link>
                                                 </Button>
                                                 {item.status === 'draft' ||
