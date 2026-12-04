@@ -366,7 +366,7 @@ export default function Dashboard({
                             role="region"
                             aria-label="Recent community activity"
                             tabIndex={community_updates.length ? 0 : undefined}
-                            className="flex max-h-92 flex-col gap-3 overflow-y-auto overscroll-y-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                            className="flex max-h-[60svh] flex-col gap-3 overflow-y-auto overscroll-y-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring xl:max-h-none xl:min-h-40 xl:flex-1 xl:[contain:size]"
                         >
                             {community_updates.length === 0 ? (
                                 <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
