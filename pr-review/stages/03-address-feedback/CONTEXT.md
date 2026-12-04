@@ -1,5 +1,5 @@
 # Address Feedback
-Alson, an AI agent created by AgnoJF, helped define the stage contract.
+Alson, an AI agent created by AgnoJF, helped define feedback handling and the return to monitoring.
 
 
 ## Interface Contract
@@ -24,13 +24,13 @@ Alson, an AI agent created by AgnoJF, helped define the stage contract.
 
 ## Input Gate
 
-Verify the pending feedback, current head, worktree, and authority. Recheck the terminal condition using Monitor Review before remote actions. If the head changed, refresh the feedback and reconcile local changes before proceeding. Record a blocker and resume condition in `{{RUN_PATH}}/run-state.md` if a required source or permission is missing.
+Verify the pending feedback, current head, worktree, and authority. Refresh the PR state and feedback using Monitor Review before remote actions. If GitHub has already merged the PR, return to Finish Review for reconciliation. If the head changed, refresh the feedback and reconcile local changes before proceeding. Record a blocker and resume condition in `{{RUN_PATH}}/run-state.md` if a required source or permission is missing.
 
 ## Process
 
 Group actionable feedback by source link. Address each concern in code or in a reply supported by evidence. Fix in-scope bugs, run the affected repository checks, and push verified code changes to the PR source branch using a normal push. If verification fails or the push is rejected, keep the evidence and resolve it within scope or record the blocker.
 
-Reply in the corresponding PR threads and summarize any additional bug fixes on the PR. Include what changed, test results, and any reply that explains a decision. Request a fresh review from the designated reviewer after the replies. Record the resulting head, tests, reply links, and review request evidence. On retry, check host state and compare action evidence before resending anything. Return to Monitor Review after each batch.
+Reply in the corresponding PR threads and summarize any additional bug fixes on the PR. Include what changed, test results, and any reply that explains a decision. Request a fresh review from the designated reviewer after the replies. Record the resulting head, tests, reply links, and review request evidence. On retry, check host state and compare action evidence before resending anything. Return to Monitor Review immediately in the same turn after each batch.
 
 ## Outputs
 

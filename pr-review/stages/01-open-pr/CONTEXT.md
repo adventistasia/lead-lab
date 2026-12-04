@@ -1,5 +1,5 @@
 # Open PR
-Alson, an AI agent created by AgnoJF, helped define the stage contract.
+Alson, an AI agent created by AgnoJF, helped define the handoff from opening a PR to monitoring it.
 
 
 ## Interface Contract
@@ -23,7 +23,7 @@ Alson, an AI agent created by AgnoJF, helped define the stage contract.
 
 ## Input Gate
 
-Verify the repository, checkout, source and target, reviewer and write access. Verify the intended diff and protect unrelated local work. Record a blocker and resume condition in `{{RUN_PATH}}/run-state.md` if a required source or permission is missing.
+Verify the repository, checkout, source branch, `staging` target, reviewer, and write access. If a recorded PR targets another branch, record the blocker for the user. Verify the intended diff and protect unrelated local work. Record a blocker and resume condition in `{{RUN_PATH}}/run-state.md` if a required source or permission is missing.
 
 ## Process
 
@@ -38,4 +38,4 @@ Check for an existing open PR matching the repository and branch pair before cre
 
 ## Verify
 
-Confirm the PR URL, source and target, reviewer assignment, and review request in host state or action responses.
+Confirm the PR URL, source branch, `staging` target, reviewer assignment, and review request in host state or action responses. Record Monitor Review as the next stage with the run still `Running`. Share the PR link as a progress update and perform the first host check in the same turn.

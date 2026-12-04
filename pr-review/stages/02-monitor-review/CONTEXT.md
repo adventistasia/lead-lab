@@ -1,5 +1,5 @@
 # Monitor Review
-Alson, an AI agent created by AgnoJF, helped define the stage contract.
+Alson, an AI agent created by AgnoJF, helped define continuous polling and the conditions for a merge.
 
 
 ## Interface Contract
@@ -28,9 +28,17 @@ Verify the host PR matches the recorded identity. Check the current source head 
 
 ## Process
 
-Read the current head, reviews, review comments, general PR comments, check results, and merge readiness from the host. Consider only a current, effective approval from the designated reviewer. Treat readiness as affirmative only when host evidence confirms current merge eligibility with applicable reviews, checks, and branch rules satisfied, or an authoritative repository readiness signal confirms eligibility. An unknown or pending status stays pending. A clear terminal signal takes precedence over pending feedback and routes directly to Finish Review.
+Check immediately after Open PR and on every return to this stage. Read the PR state, base, current head, reviews, review threads, general comments, required checks, and merge eligibility from GitHub. If the base has changed from `staging`, record the blocker and the action needed.
 
-If actionable feedback or a confirmed in-scope bug remains, record the item, source, and current head and route to Address Feedback. If the PR is closed or becomes inaccessible before completion, record the blocker. Otherwise remain active and recheck in bounded waits of up to 60 seconds, respecting host rate limits. Retry temporary errors and update the user on meaningful changes. After a feedback round check again without starting a new run.
+Route to Finish Review when all three conditions apply to the same current head.
+
+- The designated reviewer has an effective approval for that revision.
+- All review concerns are resolved and any confirmed in-scope bugs have been addressed.
+- GitHub allows the merge under the current checks and branch rules.
+
+If actionable feedback or a confirmed in-scope bug remains, record the item, source, and head and route to Address Feedback, even if approval is present. If a concern or GitHub requirement needs outside action, record the blocker and who can resolve it. If the PR is already merged, route to Finish Review to reconcile the merge against the recorded evidence. Record a blocker if it was closed without merging or access requires outside action.
+
+When approval, resolution, or GitHub eligibility is pending or unknown, keep the run `Running`. Record the next check, wait up to 60 seconds at a time, and check again in the same turn. Honor host rate limits and retry temporary errors. Send progress updates on meaningful changes. Check again after each feedback round using the same PR and run.
 
 ## Outputs
 
@@ -41,4 +49,4 @@ If actionable feedback or a confirmed in-scope bug remains, record the item, sou
 
 ## Verify
 
-Verify a terminal decision applies to the current head. For a pending result verify the next check or route is recorded.
+Before routing for a merge, verify that all three conditions apply to the recorded head and record the evidence and observation time. For a pending result, verify the next check or route is recorded and carry it out.

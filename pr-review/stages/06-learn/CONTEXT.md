@@ -1,5 +1,5 @@
 # Learn
-Alson, an AI agent created by AgnoJF, helped define the stage contract.
+Alson, an AI agent created by AgnoJF, helped define how to report the confirmed merge.
 
 
 ## Interface Contract
@@ -27,7 +27,7 @@ Require a Passed Measure gate and all Learn preconditions in the quality policy.
 
 ## Process
 
-Report the PR link, who approved or what readiness signal was observed, and the review outcome. Record one next action for the user, such as checking the PR before deciding whether to merge. Mark the run Complete after writing the handoff.
+Report the PR link, designated reviewer approval, and GitHub confirmation that the PR merged into `staging`. Record any next action that follows from the run. Mark the run Complete after writing the handoff.
 
 ## Outputs
 
