@@ -40,7 +40,9 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { dashboard } from '@/routes';
 import {
+    deleteRegistration,
     index as membersRoute,
+    resendVerification,
     role as updateMemberRole,
     status as updateMemberStatus,
 } from '@/routes/admin/members';
@@ -147,9 +149,41 @@ export default function AdminMembers({
     const [revokingMemberId, setRevokingMemberId] = useState<number | null>(
         null,
     );
+    const [registrationToDelete, setRegistrationToDelete] =
+        useState<Member | null>(null);
+    const [resendingMemberId, setResendingMemberId] = useState<number | null>(
+        null,
+    );
+    const deleteForm = useForm<{ registration?: string }>({});
     const roleForm = useForm<{ role: MemberRole }>({
         role: 'participant',
     });
+
+    const resendVerificationEmail = (member: Member) => {
+        setResendingMemberId(member.id);
+        router.post(
+            resendVerification.url(member.id),
+            {},
+            {
+                preserveScroll: true,
+                onFinish: () => setResendingMemberId(null),
+            },
+        );
+    };
+
+    const confirmRegistrationDeletion = () => {
+        if (registrationToDelete === null) {
+            return;
+        }
+
+        deleteForm.delete(
+            deleteRegistration.url(registrationToDelete.id, { query: filters }),
+            {
+                preserveScroll: true,
+                onSuccess: () => setRegistrationToDelete(null),
+            },
+        );
+    };
 
     const updateAccess = (member: Member, status: 'active' | 'revoked') => {
         router.patch(
@@ -417,6 +451,52 @@ export default function AdminMembers({
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+            <Dialog
+                open={registrationToDelete !== null}
+                onOpenChange={(open) => {
+                    if (!open && !deleteForm.processing) {
+                        setRegistrationToDelete(null);
+                    }
+                }}
+            >
+                <DialogContent className="max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Delete pending registration?</DialogTitle>
+                        <DialogDescription>
+                            This will delete the registration for{' '}
+                            <strong>{registrationToDelete?.email}</strong>. The
+                            participant can register again with the correct
+                            email address.
+                        </DialogDescription>
+                    </DialogHeader>
+                    {deleteForm.errors.registration ? (
+                        <p role="alert" className="text-sm text-destructive">
+                            {deleteForm.errors.registration}
+                        </p>
+                    ) : null}
+                    <DialogFooter>
+                        <DialogClose asChild>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                disabled={deleteForm.processing}
+                            >
+                                Cancel
+                            </Button>
+                        </DialogClose>
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            onClick={confirmRegistrationDeletion}
+                            disabled={deleteForm.processing}
+                        >
+                            {deleteForm.processing
+                                ? 'Deleting...'
+                                : 'Delete registration'}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
             <div className="flex flex-1 flex-col gap-8 p-4 md:p-8">
                 <div className="flex flex-col gap-2">
                     <Badge className="w-fit" variant="secondary">
@@ -629,6 +709,50 @@ export default function AdminMembers({
                                                                 : 'Restore access'}
                                                         </Button>
                                                     )}
+                                                    {emailVerificationRequired &&
+                                                    member.role ===
+                                                        'participant' &&
+                                                    member.access_status ===
+                                                        'pending' &&
+                                                    !member.email_verified_at ? (
+                                                        <>
+                                                            <Button
+                                                                variant="outline"
+                                                                size="sm"
+                                                                disabled={
+                                                                    resendingMemberId !==
+                                                                    null
+                                                                }
+                                                                onClick={() =>
+                                                                    resendVerificationEmail(
+                                                                        member,
+                                                                    )
+                                                                }
+                                                            >
+                                                                {resendingMemberId ===
+                                                                member.id
+                                                                    ? 'Sending...'
+                                                                    : 'Resend verification email'}
+                                                            </Button>
+                                                            <Button
+                                                                variant="outline"
+                                                                size="sm"
+                                                                disabled={
+                                                                    resendingMemberId !==
+                                                                    null
+                                                                }
+                                                                onClick={() => {
+                                                                    deleteForm.clearErrors();
+                                                                    setRegistrationToDelete(
+                                                                        member,
+                                                                    );
+                                                                }}
+                                                            >
+                                                                Delete
+                                                                registration
+                                                            </Button>
+                                                        </>
+                                                    ) : null}
                                                     {isManageableRole(
                                                         member.role,
                                                     ) ? (

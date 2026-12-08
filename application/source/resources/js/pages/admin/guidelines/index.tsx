@@ -58,6 +58,8 @@ const howTos = [
             'Open Members from the sidebar.',
             'Use the account-state tabs to view active, pending email verification, pending administrator acceptance, or revoked members. Search by name or email when needed.',
             'Review the member and email status.',
+            'Under Pending Email Verification, choose Resend verification email to send a new link to the address on the registration. If sending fails, choose Resend verification email again. The participant still needs to open the link.',
+            'If the address is wrong, choose Delete registration and confirm. Ask the participant to register again with the correct address.',
             'Choose Approve access, Revoke access, or Restore access.',
             'Choose Change role when the member needs Participant or Administrator permissions. This does not change access status.',
         ],
