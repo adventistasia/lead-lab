@@ -16,8 +16,9 @@ class AccountPasswordTokenRepository extends DatabaseTokenRepository
         $token = $this->createNewToken();
         $payload = $this->getPayload($user->getEmailForPasswordReset(), $token);
         $payload['user_id'] = $this->userId($user);
+        $payload['password_version'] = $this->passwordVersion($user);
 
-        $this->getTable()->upsert($payload, ['user_id'], ['email', 'token', 'created_at']);
+        $this->getTable()->upsert($payload, ['user_id'], ['email', 'token', 'created_at', 'password_version']);
 
         return $token;
     }
@@ -32,6 +33,7 @@ class AccountPasswordTokenRepository extends DatabaseTokenRepository
         $record = $this->currentAccountToken($user)->first();
 
         return $record !== null
+            && hash_equals($this->passwordVersion($user), $record->password_version ?? '')
             && ! $this->tokenExpired($record->created_at)
             && $this->hasher->check($token, $record->token);
     }
@@ -40,7 +42,9 @@ class AccountPasswordTokenRepository extends DatabaseTokenRepository
     {
         $record = $this->currentAccountToken($user)->first();
 
-        return $record !== null && $this->tokenRecentlyCreated($record->created_at);
+        return $record !== null
+            && hash_equals($this->passwordVersion($user), $record->password_version ?? '')
+            && $this->tokenRecentlyCreated($record->created_at);
     }
 
     private function currentAccountToken(CanResetPassword $user): Builder
@@ -57,5 +61,14 @@ class AccountPasswordTokenRepository extends DatabaseTokenRepository
         }
 
         return $user->id;
+    }
+
+    private function passwordVersion(CanResetPassword $user): string
+    {
+        if (! $user instanceof User) {
+            throw new InvalidArgumentException('The account password broker requires a Lead Hub user.');
+        }
+
+        return hash('sha256', $user->getAuthPassword());
     }
 }

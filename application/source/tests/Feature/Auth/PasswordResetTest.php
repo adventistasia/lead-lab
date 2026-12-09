@@ -2,15 +2,18 @@
 
 namespace Tests\Feature\Auth;
 
+use App\Auth\AccountPasswordBrokerManager;
 use App\Http\Responses\PasswordResetLinkResponse;
 use App\Models\User;
 use App\Notifications\ResetPasswordNotification;
+use Illuminate\Auth\Passwords\PasswordBroker;
 use Illuminate\Auth\Passwords\PasswordBrokerManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Str;
 use Laravel\Fortify\Features;
 use Tests\TestCase;
 
@@ -261,35 +264,118 @@ class PasswordResetTest extends TestCase
         $this->assertTrue(Hash::check('password', $user->refresh()->password));
     }
 
-    public function test_the_migration_invalidates_legacy_links_and_preserves_image_only_rollback(): void
+    public function test_the_migration_invalidates_legacy_and_unversioned_links(): void
     {
         $user = User::factory()->create();
+        $versionMigration = require database_path('migrations/2026_12_09_000001_add_password_version_to_account_reset_tokens.php');
         $legacyBroker = (new PasswordBrokerManager($this->app))->broker();
-        $oldToken = $legacyBroker->createToken($user);
+        $versionMigration->down();
         $migration = require database_path('migrations/2026_12_09_000000_scope_password_reset_tokens_to_accounts.php');
         $migration->down();
+        $oldToken = $legacyBroker->createToken($user);
         $migration->up();
 
         $this->assertDatabaseEmpty(config('auth.passwords.users.table'));
         $this->assertFalse($legacyBroker->tokenExists($user, $oldToken));
 
-        // Switch to the previous image's broker without rolling back the migration.
-        $this->app->instance('auth.password', new PasswordBrokerManager($this->app));
-        Password::clearResolvedInstance('auth.password');
-        Notification::fake();
-        $this->post(route('password.email'), ['email' => $user->email])->assertSessionHas('status');
-        $token = Notification::sent($user, ResetPasswordNotification::class)->sole()->token;
-        $this->assertDatabaseHas(config('auth.passwords.users.table'), ['email' => $user->email]);
+        $unversionedToken = Str::random(64);
+        DB::table(config('auth.passwords.users.account_table'))->insert([
+            'user_id' => $user->id,
+            'email' => $user->email,
+            'token' => Hash::make($unversionedToken),
+            'created_at' => now(),
+        ]);
+        $versionMigration->up();
+        $this->assertFalse(Password::broker()->tokenExists($user, $unversionedToken));
+    }
+
+    public function test_password_reset_on_the_rollback_image_invalidates_older_links_after_redeploy(): void
+    {
+        $user = User::factory()->create();
+        $legacyBroker = (new PasswordBrokerManager($this->app))->broker();
+        $olderAccountToken = Password::broker()->createToken($user);
+        $rollbackToken = $legacyBroker->createToken($user);
+
+        $rollbackStatus = $legacyBroker->reset([
+            'token' => $rollbackToken,
+            'email' => $user->email,
+            'password' => 'New-password1!',
+            'password_confirmation' => 'New-password1!',
+        ], function (User $user, string $password): void {
+            $user->forceFill(['password' => $password])->save();
+        });
+
+        $this->assertSame(PasswordBroker::PASSWORD_RESET, $rollbackStatus, 'The rollback image should reset the password.');
+        $this->assertTrue(Hash::check('New-password1!', $user->refresh()->password));
+
+        $currentBroker = (new AccountPasswordBrokerManager($this->app))->broker();
+        $redeployStatus = $currentBroker->reset([
+            'token' => $olderAccountToken,
+            'email' => $user->email,
+            'password' => 'Older-link-password1!',
+            'password_confirmation' => 'Older-link-password1!',
+        ], static function (): void {
+            throw new \RuntimeException('An invalid reset link must not change the password.');
+        });
+
+        $this->assertSame(PasswordBroker::INVALID_TOKEN, $redeployStatus);
+        $this->assertTrue(Hash::check('New-password1!', $user->refresh()->password));
+
+        $user->refresh();
+        $freshToken = $currentBroker->createToken($user);
+        $this->assertTrue($currentBroker->tokenExists($user, $freshToken));
+        $freshResetStatus = $currentBroker->reset([
+            'token' => $freshToken,
+            'email' => $user->email,
+            'password' => 'Fresh-password1!',
+            'password_confirmation' => 'Fresh-password1!',
+        ], static function (User $user, string $password): void {
+            $user->forceFill(['password' => $password])->save();
+        });
+
+        $this->assertSame(PasswordBroker::PASSWORD_RESET, $freshResetStatus, 'The redeployed app should accept a fresh link.');
+        $this->assertTrue(Hash::check('Fresh-password1!', $user->refresh()->password));
+    }
+
+    public function test_account_reset_tokens_without_a_password_version_are_rejected(): void
+    {
+        $user = User::factory()->create();
+        $unversionedToken = Str::random(64);
+
+        DB::table(config('auth.passwords.users.account_table'))->insert([
+            'user_id' => $user->id,
+            'email' => $user->email,
+            'token' => Hash::make($unversionedToken),
+            'created_at' => now(),
+            'password_version' => null,
+        ]);
+
+        $this->assertFalse(Password::broker()->tokenExists($user, $unversionedToken));
+        $this->assertTrue(Hash::check('password', $user->refresh()->password));
+    }
+
+    public function test_password_change_invalidates_account_reset_token(): void
+    {
+        $user = User::factory()->create();
+        $olderToken = Password::broker()->createToken($user);
+
+        $user->forceFill(['password' => 'Changed-password1!'])->save();
+
+        $this->assertFalse(Password::broker()->tokenExists($user, $olderToken));
+    }
+
+    public function test_current_account_reset_token_remains_usable(): void
+    {
+        $user = User::factory()->create();
+        $token = Password::broker()->createToken($user);
 
         $this->post(route('password.update'), [
             'token' => $token,
             'email' => $user->email,
-            'password' => 'New-password1!',
-            'password_confirmation' => 'New-password1!',
+            'password' => 'Fresh-password1!',
+            'password_confirmation' => 'Fresh-password1!',
         ])->assertRedirect(route('login'));
-
-        $this->assertTrue(Hash::check('New-password1!', $user->refresh()->password));
-        $this->assertDatabaseEmpty(config('auth.passwords.users.table'));
+        $this->assertTrue(Hash::check('Fresh-password1!', $user->refresh()->password));
     }
 
     public function test_a_reassigned_email_cannot_inherit_a_legacy_or_account_scoped_reset_link(): void
@@ -303,9 +389,12 @@ class PasswordResetTest extends TestCase
         $original->update(['email' => 'first-new-address@example.test']);
         $newOwner->update(['email' => $address]);
 
+        $versionMigration = require database_path('migrations/2026_12_09_000001_add_password_version_to_account_reset_tokens.php');
+        $versionMigration->down();
         $migration = require database_path('migrations/2026_12_09_000000_scope_password_reset_tokens_to_accounts.php');
         $migration->down();
         $migration->up();
+        $versionMigration->up();
         $this->assertDatabaseEmpty(config('auth.passwords.users.table'));
 
         $reset = [
