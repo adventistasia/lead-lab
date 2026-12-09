@@ -6,10 +6,13 @@ use App\Models\User;
 use App\Notifications\ResetPasswordNotification;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Auth\Passwords\PasswordBrokerManager;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\Schema;
 use Inertia\Testing\AssertableInertia as Assert;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Tests\TestCase;
@@ -205,6 +208,46 @@ class AdminMemberVerificationTest extends TestCase
         $this->assertDatabaseHas('users', [
             'id' => $participant->id,
             'email' => 'corrected@example.com',
+        ]);
+        $this->assertDatabaseHas(config('auth.passwords.users.account_table'), [
+            'user_id' => $participant->id,
+            'email' => $confirmedEmail,
+        ]);
+        $this->assertDatabaseMissing('activity_logs', [
+            'action' => 'pending_registration_deleted',
+            'subject_id' => $participant->id,
+        ]);
+    }
+
+    public function test_admin_cannot_delete_a_registration_after_a_case_only_email_change(): void
+    {
+        if (DB::connection()->getDriverName() === 'sqlite') {
+            Schema::table('users', function (Blueprint $table): void {
+                $table->string('email')->collation('nocase')->change();
+            });
+        }
+
+        $admin = User::factory()->create(['role' => 'admin']);
+        $participant = $this->pendingParticipant(['email' => 'pending@example.test']);
+        $confirmedEmail = $participant->email;
+        Password::broker()->createToken($participant);
+        $participant->update(['email' => 'PENDING@example.test']);
+
+        $this->assertTrue(User::query()
+            ->whereKey($participant->id)
+            ->where('email', $confirmedEmail)
+            ->exists());
+
+        $this->actingAs($admin)
+            ->delete(route('admin.members.delete-registration', $participant), [
+                'email' => $confirmedEmail,
+            ])
+            ->assertSessionHasErrors('registration');
+
+        $this->assertModelExists($participant);
+        $this->assertDatabaseHas('users', [
+            'id' => $participant->id,
+            'email' => 'PENDING@example.test',
         ]);
         $this->assertDatabaseHas(config('auth.passwords.users.account_table'), [
             'user_id' => $participant->id,

@@ -163,17 +163,23 @@ class AdminMemberController
         ])['email'];
 
         $deleted = DB::transaction(function () use ($request, $registration, $email): bool {
-            if ($this->pendingVerificationRegistration($registration->id)
-                ->where('email', $email)
-                ->delete() === 0) {
+            $currentRegistration = $this->pendingVerificationRegistration($registration->id)
+                ->lockForUpdate()
+                ->first();
+
+            if ($currentRegistration === null || $currentRegistration->email !== $email) {
                 return false;
             }
 
-            Password::broker(config('fortify.passwords'))->deleteToken($registration);
+            if (! $currentRegistration->delete()) {
+                return false;
+            }
+
+            Password::broker(config('fortify.passwords'))->deleteToken($currentRegistration);
             DB::table(config('auth.passwords.users.table'))
-                ->where('email', $registration->email)
+                ->where('email', $currentRegistration->email)
                 ->delete();
-            ActivityLog::record($request->user(), 'pending_registration_deleted', $registration);
+            ActivityLog::record($request->user(), 'pending_registration_deleted', $currentRegistration);
 
             return true;
         });
