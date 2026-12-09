@@ -149,21 +149,31 @@ class AdminMemberController
         ]);
     }
 
-    public function deleteRegistration(Request $request, User $user): RedirectResponse
+    public function deleteRegistration(Request $request, string $user): RedirectResponse
     {
         $filters = $this->validateFilters($request);
-        $deleted = DB::transaction(function () use ($request, $user): bool {
-            if ($this->pendingVerificationRegistration($user)->delete() === 0) {
+        $registration = User::query()->find($user);
+
+        if ($registration === null) {
+            return $this->missingRegistration($filters);
+        }
+
+        $deleted = DB::transaction(function () use ($request, $registration): bool {
+            if ($this->pendingVerificationRegistration($registration->id)->delete() === 0) {
                 return false;
             }
 
-            Password::broker(config('fortify.passwords'))->deleteToken($user);
-            ActivityLog::record($request->user(), 'pending_registration_deleted', $user);
+            Password::broker(config('fortify.passwords'))->deleteToken($registration);
+            ActivityLog::record($request->user(), 'pending_registration_deleted', $registration);
 
             return true;
         });
 
         if (! $deleted) {
+            if (! User::query()->whereKey($user)->exists()) {
+                return $this->missingRegistration($filters);
+            }
+
             return back()->withErrors([
                 'registration' => 'This participant is no longer awaiting email verification.',
             ]);
@@ -171,23 +181,16 @@ class AdminMemberController
 
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Pending registration deleted.']);
 
-        return to_route('admin.members.index', [
-            'state' => $filters['state'] ?? self::STATE_PENDING_EMAIL_VERIFICATION,
-            'search' => $filters['search'] ?? null,
-        ]);
+        return $this->pendingVerificationList($filters);
     }
 
-    public function resendVerification(User $user): RedirectResponse
+    public function resendVerification(Request $request, string $user): RedirectResponse
     {
+        $filters = $this->validateFilters($request);
         $registration = $this->pendingVerificationRegistration($user)->first();
 
         if ($registration === null) {
-            Inertia::flash('toast', [
-                'type' => 'error',
-                'message' => 'This participant is no longer awaiting email verification.',
-            ]);
-
-            return back();
+            return $this->missingRegistration($filters);
         }
 
         try {
@@ -206,11 +209,31 @@ class AdminMemberController
         return back();
     }
 
+    /** @param array{search?: string|null, state?: string|null} $filters */
+    private function missingRegistration(array $filters): RedirectResponse
+    {
+        Inertia::flash('toast', [
+            'type' => 'error',
+            'message' => 'This participant is no longer awaiting email verification.',
+        ]);
+
+        return $this->pendingVerificationList($filters);
+    }
+
+    /** @param array{search?: string|null, state?: string|null} $filters */
+    private function pendingVerificationList(array $filters): RedirectResponse
+    {
+        return to_route('admin.members.index', [
+            'state' => $filters['state'] ?? self::STATE_PENDING_EMAIL_VERIFICATION,
+            'search' => $filters['search'] ?? null,
+        ]);
+    }
+
     /** @return Builder<User> */
-    private function pendingVerificationRegistration(User $user): Builder
+    private function pendingVerificationRegistration(int|string $userId): Builder
     {
         return $this->applyStateFilter(
-            User::query()->whereKey($user->getKey())->where('role', 'participant'),
+            User::query()->whereKey($userId)->where('role', 'participant'),
             self::STATE_PENDING_EMAIL_VERIFICATION,
             (bool) config('fortify.require_email_verification'),
         );

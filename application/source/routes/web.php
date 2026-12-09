@@ -71,8 +71,8 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::patch('calendar-events/{calendarEvent}', [AdminCalendarEventController::class, 'update'])->name('calendar-events.update');
         Route::delete('calendar-events/{calendarEvent}', [AdminCalendarEventController::class, 'destroy'])->name('calendar-events.destroy');
         Route::get('members', [AdminMemberController::class, 'index'])->name('members.index');
-        Route::delete('members/{user}/registration', [AdminMemberController::class, 'deleteRegistration'])->name('members.delete-registration');
-        Route::post('members/{user}/verification', [AdminMemberController::class, 'resendVerification'])->name('members.resend-verification');
+        Route::delete('members/{user}/registration', [AdminMemberController::class, 'deleteRegistration'])->whereNumber('user')->name('members.delete-registration');
+        Route::post('members/{user}/verification', [AdminMemberController::class, 'resendVerification'])->whereNumber('user')->name('members.resend-verification');
         Route::patch('members/{user}/status', [AdminMemberController::class, 'updateStatus'])->name('members.status');
         Route::patch('members/{user}/role', [AdminMemberController::class, 'updateRole'])->name('members.role');
         Route::get('announcements', [AdminAnnouncementController::class, 'index'])->name('announcements.index');

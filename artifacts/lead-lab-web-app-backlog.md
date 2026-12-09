@@ -1,5 +1,5 @@
 # Lead Hub Web App Product Backlog
-*Alson, an AI agent created by AgnoJF, helped organize the backlog and record the pending participant verification review findings.*
+*Alson, an AI agent created by AgnoJF, helped organize the backlog and record the verification results for the participant verification fixes.*
 
 **Status:** Approved Option B delivery structure  
 **Approved:** PM direction recorded 2026-08-19; CHG-02 approved 2026-08-20; CHG-27 approved 2026-08-26; CHG-30 approved 2026-08-27; CHG-31 approved 2026-08-30; CHG-44 approved 2026-09-08; CHG-46 and CHG-47 approved 2026-09-10; CHG-55 approved 2026-11-12
@@ -77,15 +77,17 @@
 | LL-37 | Automatically create one Lead Hub session linked to each new session video uploaded to the Lead Lab YouTube channel without manual link entry. Confirm which uploads qualify and whether imported sessions start as drafts or publish automatically. | WP-03 | TBD | Pending approval | LL-08 (Session fields), LL-09 (YouTube embedding and playback) | TBD | Proposed |
 | LL-38 | Automatically generate one question per session based on the content of its video for the session's Q&A tab. | WP-03 | TBD | Pending approval | LL-09 (YouTube embedding and playback), LL-30 (Session Materials and Q&A tabs) | TBD | Proposed |
 
-### Open review follow-ups for member administration
+### Verified member administration review fixes
 
-The three findings for [#89 — Manage pending participant email verification](https://github.com/adventistasia/lead-lab/issues/89) are open. Resume after the requester’s token limit resets. Verify the fixes before creating and publishing a new branch from `staging` to GitHub.
+All three fixes passed the local automated acceptance checks for [#89 — Manage pending participant email verification](https://github.com/adventistasia/lead-lab/issues/89).
 
-| Priority | Finding | Acceptance check |
+| Priority | Fix | Verified result |
 |---|---|---|
-| P2 | Bind reset tokens to the account. A reset request already in progress can issue a token after deletion revokes the earlier token. | A reset token issued for a deleted registration cannot reset a new account registered with the same email, even if the original request finishes after deletion. |
-| P3 | Handle admin alerts queued before deployment. Those jobs retain their original behavior and can fail when the participant is deleted. | Cover existing queued alerts or drain them before enabling deletion. Verify that processing an alert for a deleted registration leaves no failed job. |
-| P3 | Refresh the filtered Members list when a registration has already been deleted in another tab or by another admin. | Both **Delete registration** and **Resend verification email** return to the filtered list with a clear message if the registration is gone. |
+| P2 | Store reset tokens by account ID. | A late token for a deleted account cannot reset its replacement or displace the replacement’s token. An existing valid link still works after the migration. |
+| P3 | Skip queued admin alerts when the participant record is gone. | The database worker finishes an alert with the legacy payload without recording a failed job. |
+| P3 | Return to the filtered Members list when the registration is gone. | Both **Delete registration** and **Resend verification email** preserve the filters and show a clear message. |
+
+The PHP suite passed 241 tests on the SQLite test database. Apply the password reset token migration before using the fixes with the local server database.
 
 ## Status Reconciliation
 

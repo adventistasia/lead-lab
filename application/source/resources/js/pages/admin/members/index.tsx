@@ -162,7 +162,7 @@ export default function AdminMembers({
     const resendVerificationEmail = (member: Member) => {
         setResendingMemberId(member.id);
         router.post(
-            resendVerification.url(member.id),
+            resendVerification.url(member.id, { query: filters }),
             {},
             {
                 preserveScroll: true,

@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Str;
 use Laravel\Fortify\Features;
 use Tests\TestCase;
 
@@ -242,7 +243,7 @@ class PasswordResetTest extends TestCase
         $token = Password::broker()->createToken($user);
 
         DB::table('password_reset_tokens')
-            ->where('email', $user->email)
+            ->where('user_id', $user->id)
             ->update([
                 'created_at' => now()->subMinutes(
                     (int) config('auth.passwords.'.config('fortify.passwords').'.expire') + 1,
@@ -258,6 +259,54 @@ class PasswordResetTest extends TestCase
 
         $response->assertSessionHasErrors('email');
         $this->assertTrue(Hash::check('password', $user->refresh()->password));
+    }
+
+    public function test_a_valid_email_keyed_reset_token_survives_the_account_migration(): void
+    {
+        $user = User::factory()->create();
+        $token = Str::random(64);
+        $migration = require database_path('migrations/2026_12_09_000000_scope_password_reset_tokens_to_accounts.php');
+        $migration->down();
+
+        DB::table('password_reset_tokens')->insert([
+            'email' => $user->email,
+            'token' => Hash::make($token),
+            'created_at' => now(),
+        ]);
+
+        $migration->up();
+
+        $this->post(route('password.update'), [
+            'token' => $token,
+            'email' => $user->email,
+            'password' => 'New-password1!',
+            'password_confirmation' => 'New-password1!',
+        ])->assertRedirect(route('login'));
+
+        $this->assertTrue(Hash::check('New-password1!', $user->refresh()->password));
+    }
+
+    public function test_late_token_issuance_for_a_deleted_account_cannot_affect_its_replacement(): void
+    {
+        $original = User::factory()->unverified()->create();
+        $original->delete();
+        $replacement = User::factory()->create(['email' => $original->email]);
+        $replacementToken = Password::broker()->createToken($replacement);
+        $lateToken = Password::broker()->createToken($original);
+
+        $reset = [
+            'email' => $replacement->email,
+            'password' => 'New-password1!',
+            'password_confirmation' => 'New-password1!',
+        ];
+
+        $this->post(route('password.update'), $reset + ['token' => $lateToken])
+            ->assertSessionHasErrors('email');
+        $this->assertTrue(Hash::check('password', $replacement->refresh()->password));
+
+        $this->post(route('password.update'), $reset + ['token' => $replacementToken])
+            ->assertRedirect(route('login'));
+        $this->assertTrue(Hash::check('New-password1!', $replacement->refresh()->password));
     }
 
     public function test_password_reset_token_can_only_be_used_once(): void

@@ -23,6 +23,32 @@ class AdminMemberVerificationTest extends TestCase
         config(['fortify.require_email_verification' => true]);
     }
 
+    public function test_both_stale_actions_return_to_the_filtered_members_list(): void
+    {
+        Notification::fake();
+        $admin = User::factory()->create(['role' => 'admin']);
+        $participant = $this->pendingParticipant(['name' => 'Stale Participant']);
+        $participant->delete();
+
+        $filters = ['state' => 'pending-email-verification', 'search' => 'Stale'];
+        $parameters = ['user' => $participant->id] + $filters;
+        $members = route('admin.members.index', $filters);
+        $message = 'This participant is no longer awaiting email verification.';
+
+        $this->actingAs($admin)
+            ->post(route('admin.members.resend-verification', $parameters))
+            ->assertRedirect($members)
+            ->assertInertiaFlash('toast.type', 'error')
+            ->assertInertiaFlash('toast.message', $message);
+
+        $this->delete(route('admin.members.delete-registration', $parameters))
+            ->assertRedirect($members)
+            ->assertInertiaFlash('toast.type', 'error')
+            ->assertInertiaFlash('toast.message', $message);
+
+        Notification::assertNothingSent();
+    }
+
     public function test_admin_can_delete_a_pending_registration_and_the_participant_can_register_again(): void
     {
         Notification::fake();
