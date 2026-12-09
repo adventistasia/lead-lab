@@ -1,5 +1,5 @@
 # Lead Hub Email Delivery
-*Alson, an AI agent created by AgnoJF, helped document email delivery and registration deletion cleanup.*
+*Alson, an AI agent created by AgnoJF, helped document email delivery and clarify reset-link migration and queued-alert behavior.*
 
 **Status:** Local password-recovery, registration-alert, calendar-reminder, per-user calendar timezone, and announcement implementations are complete with automated verification; staging and production delivery remain unconfigured.
 
@@ -8,10 +8,12 @@
 | Notification | Recipients | Trigger | Delivery rule |
 |---|---|---|---|
 | Participant email verification | The registering participant | Registration or verification resend | Required outside local development before administrator approval |
-| Password reset | Any known account, including pending and revoked accounts | Password reset request | Sends a branded email immediately with a single-use link that expires after 60 minutes. The account keeps its access status and role. Deleting a pending registration revokes its outstanding reset link. The Activity Log excludes passwords and tokens. |
-| New participant registration | Every administrator with `role=admin`, `is_active=true`, and active access | Successful participant registration | Queues an email with the participant name, email, registration time, and a protected Members-page link. When a worker finds that the participant was deleted, it discards alerts queued after this change. Alerts already queued at deployment retain their original behavior. |
+| Password reset | Any known account, including pending and revoked accounts | Password reset request | Sends a branded email immediately with a single-use link that expires after 60 minutes. The link belongs to the requesting account. The account keeps its access status and role. Deleting a pending registration revokes its outstanding reset link. The Activity Log excludes passwords and tokens. |
+| New participant registration | Every administrator with `role=admin`, `is_active=true`, and active access | Successful participant registration | Queues an email with the participant name, email, registration time, and a protected Members-page link. The updated worker skips the alert if the participant was deleted, including alerts already in the queue at deployment. |
 | Calendar event reminder | Active, approved, email-verified participants and administrators | Enabled event offset: 3 days, 1 day, or 15 minutes | Queued email with recipient-local date and time, duplicate prevention, and retry tracking |
 | Announcement publication | Active, approved, email-verified participants, moderators, and administrators | First manual publication of an announcement | One queued email per announcement and recipient with the title, summary, and protected detail link; edits, pin changes, and republishing an archived announcement do not resend; pending or queued delivery is cancelled on archive |
+
+The account-scoped password reset migration invalidates outstanding email-only links at deployment. Users can request a fresh link. After an [image-only rollback](../deploy/README.md#rollback), the previous image can issue fresh links using its original table.
 
 ## Current Configuration
 

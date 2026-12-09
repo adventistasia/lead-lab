@@ -1,5 +1,5 @@
 # Lead Hub Web App Product Backlog
-*Alson, an AI agent created by AgnoJF, helped organize the backlog and record the verification results for the participant verification fixes.*
+*Alson, an AI agent created by AgnoJF, helped organize the backlog and record the rollback and email reassignment test results.*
 
 **Status:** Approved Option B delivery structure  
 **Approved:** PM direction recorded 2026-08-19; CHG-02 approved 2026-08-20; CHG-27 approved 2026-08-26; CHG-30 approved 2026-08-27; CHG-31 approved 2026-08-30; CHG-44 approved 2026-09-08; CHG-46 and CHG-47 approved 2026-09-10; CHG-55 approved 2026-11-12
@@ -83,11 +83,12 @@ All three fixes passed the local automated acceptance checks for [#89 — Manage
 
 | Priority | Fix | Verified result |
 |---|---|---|
-| P2 | Store reset tokens by account ID. | A late token for a deleted account cannot reset its replacement or displace the replacement’s token. An existing valid link still works after the migration. |
-| P3 | Skip queued admin alerts when the participant record is gone. | The database worker finishes an alert with the legacy payload without recording a failed job. |
+| P2 | Store new reset tokens by account ID and invalidate outstanding email-only links. | The migration clears old links and leaves the previous table available. The previous app issued and redeemed a fresh reset link against the migrated SQLite database with the schema left in place. |
+| P2 | Reject links from a previous owner of an email address. | The reassignment test rejects both a legacy token and an account-scoped token from a previous owner. The current owner can use a fresh link. |
+| P3 | Skip queued admin alerts when the participant record is gone. | The database worker finishes an alert with the legacy payload without recording a failed job. The email runbook documents this behavior. |
 | P3 | Return to the filtered Members list when the registration is gone. | Both **Delete registration** and **Resend verification email** preserve the filters and show a clear message. |
 
-The PHP suite passed 241 tests on the SQLite test database. Apply the password reset token migration before using the fixes with the local server database.
+The PHP suite passed 242 tests on SQLite. The separate rollback test used the previous app code and passed 10 assertions. Apply the password reset token migration before using the fixes with the local server database.
 
 ## Status Reconciliation
 

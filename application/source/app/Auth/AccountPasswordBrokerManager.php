@@ -10,7 +10,7 @@ class AccountPasswordBrokerManager extends PasswordBrokerManager
     /** @param array<string, mixed> $config */
     protected function createTokenRepository(array $config): TokenRepositoryInterface
     {
-        if (($config['provider'] ?? null) !== 'users') {
+        if (! isset($config['account_table'])) {
             return parent::createTokenRepository($config);
         }
 
@@ -23,7 +23,7 @@ class AccountPasswordBrokerManager extends PasswordBrokerManager
         return new AccountPasswordTokenRepository(
             $this->app->make('db')->connection($config['connection'] ?? null),
             $this->app->make('hash'),
-            $config['table'],
+            $config['account_table'],
             $key,
             ($config['expire'] ?? 60) * 60,
             $config['throttle'] ?? 0,

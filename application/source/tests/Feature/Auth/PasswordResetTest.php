@@ -5,12 +5,12 @@ namespace Tests\Feature\Auth;
 use App\Http\Responses\PasswordResetLinkResponse;
 use App\Models\User;
 use App\Notifications\ResetPasswordNotification;
+use Illuminate\Auth\Passwords\PasswordBrokerManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Support\Str;
 use Laravel\Fortify\Features;
 use Tests\TestCase;
 
@@ -242,7 +242,7 @@ class PasswordResetTest extends TestCase
         $user = User::factory()->create();
         $token = Password::broker()->createToken($user);
 
-        DB::table('password_reset_tokens')
+        DB::table(config('auth.passwords.users.account_table'))
             ->where('user_id', $user->id)
             ->update([
                 'created_at' => now()->subMinutes(
@@ -261,20 +261,25 @@ class PasswordResetTest extends TestCase
         $this->assertTrue(Hash::check('password', $user->refresh()->password));
     }
 
-    public function test_a_valid_email_keyed_reset_token_survives_the_account_migration(): void
+    public function test_the_migration_invalidates_legacy_links_and_preserves_image_only_rollback(): void
     {
         $user = User::factory()->create();
-        $token = Str::random(64);
+        $legacyBroker = (new PasswordBrokerManager($this->app))->broker();
+        $oldToken = $legacyBroker->createToken($user);
         $migration = require database_path('migrations/2026_12_09_000000_scope_password_reset_tokens_to_accounts.php');
         $migration->down();
-
-        DB::table('password_reset_tokens')->insert([
-            'email' => $user->email,
-            'token' => Hash::make($token),
-            'created_at' => now(),
-        ]);
-
         $migration->up();
+
+        $this->assertDatabaseEmpty(config('auth.passwords.users.table'));
+        $this->assertFalse($legacyBroker->tokenExists($user, $oldToken));
+
+        // Switch to the previous image's broker without rolling back the migration.
+        $this->app->instance('auth.password', new PasswordBrokerManager($this->app));
+        Password::clearResolvedInstance('auth.password');
+        Notification::fake();
+        $this->post(route('password.email'), ['email' => $user->email])->assertSessionHas('status');
+        $token = Notification::sent($user, ResetPasswordNotification::class)->sole()->token;
+        $this->assertDatabaseHas(config('auth.passwords.users.table'), ['email' => $user->email]);
 
         $this->post(route('password.update'), [
             'token' => $token,
@@ -284,6 +289,47 @@ class PasswordResetTest extends TestCase
         ])->assertRedirect(route('login'));
 
         $this->assertTrue(Hash::check('New-password1!', $user->refresh()->password));
+        $this->assertDatabaseEmpty(config('auth.passwords.users.table'));
+    }
+
+    public function test_a_reassigned_email_cannot_inherit_a_legacy_or_account_scoped_reset_link(): void
+    {
+        $original = User::factory()->create();
+        $newOwner = User::factory()->create();
+        $address = $original->email;
+        $legacyBroker = (new PasswordBrokerManager($this->app))->broker();
+        $legacyToken = $legacyBroker->createToken($original);
+
+        $original->update(['email' => 'first-new-address@example.test']);
+        $newOwner->update(['email' => $address]);
+
+        $migration = require database_path('migrations/2026_12_09_000000_scope_password_reset_tokens_to_accounts.php');
+        $migration->down();
+        $migration->up();
+        $this->assertDatabaseEmpty(config('auth.passwords.users.table'));
+
+        $reset = [
+            'email' => $address,
+            'password' => 'New-password1!',
+            'password_confirmation' => 'New-password1!',
+        ];
+
+        $this->post(route('password.update'), $reset + ['token' => $legacyToken])
+            ->assertSessionHasErrors('email');
+
+        $newOwnerToken = Password::broker()->createToken($newOwner);
+        $newOwner->update(['email' => 'second-new-address@example.test']);
+        $original->update(['email' => $address]);
+
+        $this->post(route('password.update'), $reset + ['token' => $newOwnerToken])
+            ->assertSessionHasErrors('email');
+        $this->assertTrue(Hash::check('password', $original->refresh()->password));
+        $this->assertTrue(Hash::check('password', $newOwner->refresh()->password));
+
+        $currentToken = Password::broker()->createToken($original);
+        $this->post(route('password.update'), $reset + ['token' => $currentToken])
+            ->assertRedirect(route('login'));
+        $this->assertTrue(Hash::check('New-password1!', $original->refresh()->password));
     }
 
     public function test_late_token_issuance_for_a_deleted_account_cannot_affect_its_replacement(): void
