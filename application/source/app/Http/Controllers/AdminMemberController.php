@@ -164,6 +164,9 @@ class AdminMemberController
             }
 
             Password::broker(config('fortify.passwords'))->deleteToken($registration);
+            DB::table(config('auth.passwords.users.table'))
+                ->where('email', $registration->email)
+                ->delete();
             ActivityLog::record($request->user(), 'pending_registration_deleted', $registration);
 
             return true;

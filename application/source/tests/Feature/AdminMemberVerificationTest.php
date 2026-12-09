@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use App\Notifications\ResetPasswordNotification;
+use Illuminate\Auth\Passwords\PasswordBrokerManager;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
@@ -141,6 +142,8 @@ class AdminMemberVerificationTest extends TestCase
 
         $admin = User::factory()->create(['role' => 'admin']);
         $participant = $this->pendingParticipant();
+        $legacyBroker = (new PasswordBrokerManager($this->app))->broker();
+        $legacyToken = $legacyBroker->createToken($participant);
 
         $this->post(route('password.email'), ['email' => $participant->email])
             ->assertSessionHasNoErrors();
@@ -149,6 +152,7 @@ class AdminMemberVerificationTest extends TestCase
         $this->actingAs($admin)
             ->delete(route('admin.members.delete-registration', $participant))
             ->assertInertiaFlash('toast.message', 'Pending registration deleted.');
+        $this->assertFalse($legacyBroker->tokenExists($participant, $legacyToken));
 
         Auth::logout();
         $this->post(route('register.store'), [
@@ -160,6 +164,7 @@ class AdminMemberVerificationTest extends TestCase
 
         $replacement = User::query()->where('email', $participant->email)->sole();
         $this->assertNotSame($participant->id, $replacement->id);
+        $this->assertFalse($legacyBroker->tokenExists($replacement, $legacyToken));
         $passwordHash = $replacement->password;
 
         Auth::logout();
