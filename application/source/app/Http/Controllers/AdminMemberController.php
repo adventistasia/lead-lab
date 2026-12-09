@@ -196,10 +196,22 @@ class AdminMemberController
     public function resendVerification(Request $request, string $user): RedirectResponse
     {
         $filters = $this->validateFilters($request);
+        $email = $request->validate([
+            'email' => ['required', 'string', 'email', 'max:255'],
+        ])['email'];
         $registration = $this->pendingVerificationRegistration($user)->first();
 
         if ($registration === null) {
             return $this->missingRegistration($filters);
+        }
+
+        if ($registration->email !== $email) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => 'The participant email changed. Review the updated address before resending.',
+            ]);
+
+            return $this->pendingVerificationList($filters);
         }
 
         try {

@@ -38,7 +38,9 @@ class AdminMemberVerificationTest extends TestCase
         $message = 'This participant is no longer awaiting email verification.';
 
         $this->actingAs($admin)
-            ->post(route('admin.members.resend-verification', $parameters))
+            ->post(route('admin.members.resend-verification', $parameters), [
+                'email' => $participant->email,
+            ])
             ->assertRedirect($members)
             ->assertInertiaFlash('toast.type', 'error')
             ->assertInertiaFlash('toast.message', $message);
@@ -252,7 +254,9 @@ class AdminMemberVerificationTest extends TestCase
 
         $this->actingAs($admin)
             ->from($members)
-            ->post(route('admin.members.resend-verification', $participant))
+            ->post(route('admin.members.resend-verification', $participant), [
+                'email' => $participant->email,
+            ])
             ->assertRedirect($members)
             ->assertInertiaFlash('toast.message', 'Verification email sent.');
 
@@ -273,11 +277,54 @@ class AdminMemberVerificationTest extends TestCase
                 'email' => $participant->email,
             ])
             ->assertSessionHasErrors('registration');
-        $this->post(route('admin.members.resend-verification', $participant))
+        $this->post(route('admin.members.resend-verification', $participant), [
+            'email' => $participant->email,
+        ])
             ->assertInertiaFlash('toast.type', 'error');
 
         $this->assertModelExists($participant);
         Notification::assertSentToTimes($participant, VerifyEmail::class, 1);
+    }
+
+    public function test_resend_rejects_an_email_that_changed_since_the_members_list_loaded(): void
+    {
+        Notification::fake();
+
+        $admin = User::factory()->create(['role' => 'admin']);
+        $participant = $this->pendingParticipant();
+        $reviewedEmail = $participant->email;
+        $participant->update(['email' => 'updated@example.test']);
+        $members = route('admin.members.index', [
+            'state' => 'pending-email-verification',
+            'search' => $participant->name,
+        ]);
+        $resend = route('admin.members.resend-verification', [
+            'user' => $participant->id,
+            'state' => 'pending-email-verification',
+            'search' => $participant->name,
+        ]);
+
+        $this->actingAs($admin)
+            ->from($members)
+            ->post($resend, [
+                'email' => $reviewedEmail,
+            ])
+            ->assertRedirect($members)
+            ->assertInertiaFlash('toast.type', 'error')
+            ->assertInertiaFlash('toast.message', 'The participant email changed. Review the updated address before resending.');
+
+        Notification::assertNothingSent();
+        $this->assertDatabaseHas('users', [
+            'id' => $participant->id,
+            'email' => 'updated@example.test',
+            'email_verified_at' => null,
+        ]);
+
+        $this->get($members)->assertInertia(fn (Assert $page) => $page
+            ->where('filters.search', $participant->name)
+            ->where('members.data.0.id', $participant->id)
+            ->where('members.data.0.email', 'updated@example.test')
+        );
     }
 
     public function test_a_mail_transport_failure_is_reported_and_an_admin_can_retry(): void
@@ -286,17 +333,18 @@ class AdminMemberVerificationTest extends TestCase
         $participant = $this->pendingParticipant();
         $members = route('admin.members.index', ['state' => 'pending-email-verification']);
         $resend = route('admin.members.resend-verification', $participant);
+        $email = ['email' => $participant->email];
 
         Notification::shouldReceive('send')->once()->andThrow(new TransportException('SMTP unavailable'));
 
-        $this->actingAs($admin)->from($members)->post($resend)
+        $this->actingAs($admin)->from($members)->post($resend, $email)
             ->assertRedirect($members)
             ->assertInertiaFlash('toast.type', 'error')
             ->assertInertiaFlash('toast.message', 'Could not send the verification email. Please try again.');
 
         Notification::fake();
 
-        $this->post($resend)
+        $this->post($resend, $email)
             ->assertInertiaFlash('toast.message', 'Verification email sent.');
 
         Notification::assertSentToTimes($participant, VerifyEmail::class, 1);
@@ -311,7 +359,9 @@ class AdminMemberVerificationTest extends TestCase
         $participant = $this->pendingParticipant();
         $this->actingAs(User::factory()->create());
         $this->delete(route('admin.members.delete-registration', $participant))->assertForbidden();
-        $this->post(route('admin.members.resend-verification', $participant))->assertForbidden();
+        $this->post(route('admin.members.resend-verification', $participant), [
+            'email' => $participant->email,
+        ])->assertForbidden();
 
         $this->actingAs($admin);
         $ineligible = [
@@ -326,7 +376,9 @@ class AdminMemberVerificationTest extends TestCase
                 'email' => $member->email,
             ])
                 ->assertSessionHasErrors('registration');
-            $this->post(route('admin.members.resend-verification', $member))
+            $this->post(route('admin.members.resend-verification', $member), [
+                'email' => $member->email,
+            ])
                 ->assertInertiaFlash('toast.type', 'error');
             $this->assertModelExists($member);
         }
@@ -336,7 +388,9 @@ class AdminMemberVerificationTest extends TestCase
             'email' => $participant->email,
         ])
             ->assertSessionHasErrors('registration');
-        $this->post(route('admin.members.resend-verification', $participant))
+        $this->post(route('admin.members.resend-verification', $participant), [
+            'email' => $participant->email,
+        ])
             ->assertInertiaFlash('toast.type', 'error');
         $this->assertModelExists($participant);
         Notification::assertNothingSent();

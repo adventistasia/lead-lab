@@ -81,9 +81,10 @@ references from the release records:
 
 The script pulls the previous image, stops the app, queue, and scheduler, clears email-keyed
 password reset tokens with the current image, then starts all three services on the previous
-image. The database remains running. If clearing tokens fails, the script restarts the current
-image and stops before starting the previous image. This restores code, not schema — migrations
-already applied stay applied, so keep migrations additive.
+image. After they start, it saves that image as `APP_IMAGE` in `.env` for later Compose commands.
+The database remains running. If clearing tokens fails, the script restarts the current image and
+stops before starting the previous image. This restores code, not schema — migrations already
+applied stay applied, so keep migrations additive.
 
 ## Do not
 

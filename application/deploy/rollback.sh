@@ -24,6 +24,43 @@ fi
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$script_dir"
 
+persist_app_image() {
+    local env_file="$script_dir/.env"
+    local temp_file
+
+    if ! temp_file="$(mktemp "$script_dir/.env.XXXXXX")"; then
+        return 1
+    fi
+
+    if [[ -f "$env_file" ]]; then
+        if ! awk -v image="$previous_image" '
+            BEGIN { updated = 0 }
+            /^[[:space:]]*(export[[:space:]]+)?APP_IMAGE[[:space:]]*=/ {
+                if (!updated) {
+                    print "APP_IMAGE=" image
+                    updated = 1
+                }
+                next
+            }
+            { print }
+            END {
+                if (!updated) print "APP_IMAGE=" image
+            }
+        ' "$env_file" > "$temp_file"; then
+            rm -f -- "$temp_file"
+            return 1
+        fi
+    elif ! printf 'APP_IMAGE=%s\n' "$previous_image" > "$temp_file"; then
+        rm -f -- "$temp_file"
+        return 1
+    fi
+
+    if ! mv -f -- "$temp_file" "$env_file"; then
+        rm -f -- "$temp_file"
+        return 1
+    fi
+}
+
 APP_IMAGE="$previous_image" docker compose pull app queue scheduler
 docker compose stop app queue scheduler
 
@@ -39,3 +76,8 @@ if ! APP_IMAGE="$current_image" docker compose run --rm --no-deps \
 fi
 
 APP_IMAGE="$previous_image" docker compose up -d --force-recreate app queue scheduler
+
+if ! persist_app_image; then
+    echo "Services started on the previous image, but APP_IMAGE could not be saved to .env." >&2
+    exit 1
+fi
