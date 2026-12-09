@@ -158,8 +158,14 @@ class AdminMemberController
             return $this->missingRegistration($filters);
         }
 
-        $deleted = DB::transaction(function () use ($request, $registration): bool {
-            if ($this->pendingVerificationRegistration($registration->id)->delete() === 0) {
+        $email = $request->validate([
+            'email' => ['required', 'string', 'email', 'max:255'],
+        ])['email'];
+
+        $deleted = DB::transaction(function () use ($request, $registration, $email): bool {
+            if ($this->pendingVerificationRegistration($registration->id)
+                ->where('email', $email)
+                ->delete() === 0) {
                 return false;
             }
 
@@ -178,7 +184,7 @@ class AdminMemberController
             }
 
             return back()->withErrors([
-                'registration' => 'This participant is no longer awaiting email verification.',
+                'registration' => 'The registration changed or is no longer awaiting email verification. Review the participant before trying again.',
             ]);
         }
 

@@ -4,11 +4,12 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use App\Notifications\ResetPasswordNotification;
-use Illuminate\Auth\Passwords\PasswordBrokerManager;
 use Illuminate\Auth\Notifications\VerifyEmail;
+use Illuminate\Auth\Passwords\PasswordBrokerManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Password;
 use Inertia\Testing\AssertableInertia as Assert;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Tests\TestCase;
@@ -60,7 +61,9 @@ class AdminMemberVerificationTest extends TestCase
 
         $this->actingAs($admin)
             ->from($members)
-            ->delete(route('admin.members.delete-registration', $participant))
+            ->delete(route('admin.members.delete-registration', $participant), [
+                'email' => $participant->email,
+            ])
             ->assertRedirect($members)
             ->assertInertiaFlash('toast.message', 'Pending registration deleted.');
 
@@ -124,7 +127,9 @@ class AdminMemberVerificationTest extends TestCase
         );
 
         $this->from($pageTwo)
-            ->delete(route('admin.members.delete-registration', ['user' => $participant] + $filters))
+            ->delete(route('admin.members.delete-registration', ['user' => $participant] + $filters), [
+                'email' => $participant->email,
+            ])
             ->assertRedirect($pageOne);
 
         $this->get($pageOne)->assertInertia(fn (Assert $page) => $page
@@ -150,7 +155,9 @@ class AdminMemberVerificationTest extends TestCase
         $reset = Notification::sent($participant, ResetPasswordNotification::class)->sole();
 
         $this->actingAs($admin)
-            ->delete(route('admin.members.delete-registration', $participant))
+            ->delete(route('admin.members.delete-registration', $participant), [
+                'email' => $participant->email,
+            ])
             ->assertInertiaFlash('toast.message', 'Pending registration deleted.');
         $this->assertFalse($legacyBroker->tokenExists($participant, $legacyToken));
 
@@ -178,6 +185,35 @@ class AdminMemberVerificationTest extends TestCase
         $this->assertSame($passwordHash, $replacement->refresh()->password);
     }
 
+    public function test_admin_cannot_delete_a_registration_after_its_email_changes(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $participant = $this->pendingParticipant();
+        $confirmedEmail = $participant->email;
+        Password::broker()->createToken($participant);
+        $participant->update(['email' => 'corrected@example.com']);
+
+        $this->actingAs($admin)
+            ->delete(route('admin.members.delete-registration', $participant), [
+                'email' => $confirmedEmail,
+            ])
+            ->assertSessionHasErrors('registration');
+
+        $this->assertModelExists($participant);
+        $this->assertDatabaseHas('users', [
+            'id' => $participant->id,
+            'email' => 'corrected@example.com',
+        ]);
+        $this->assertDatabaseHas(config('auth.passwords.users.account_table'), [
+            'user_id' => $participant->id,
+            'email' => $confirmedEmail,
+        ]);
+        $this->assertDatabaseMissing('activity_logs', [
+            'action' => 'pending_registration_deleted',
+            'subject_id' => $participant->id,
+        ]);
+    }
+
     public function test_worker_discards_a_queued_admin_alert_after_its_pending_registration_is_deleted(): void
     {
         config(['queue.default' => 'database']);
@@ -195,7 +231,9 @@ class AdminMemberVerificationTest extends TestCase
         $this->assertDatabaseCount('jobs', 1);
 
         $this->actingAs($admin)
-            ->delete(route('admin.members.delete-registration', $participant))
+            ->delete(route('admin.members.delete-registration', $participant), [
+                'email' => $participant->email,
+            ])
             ->assertInertiaFlash('toast.message', 'Pending registration deleted.');
 
         $this->artisan('queue:work', ['connection' => 'database', '--once' => true])
@@ -231,7 +269,9 @@ class AdminMemberVerificationTest extends TestCase
         $this->assertTrue($participant->isPending());
 
         $this->actingAs($admin)
-            ->delete(route('admin.members.delete-registration', $participant))
+            ->delete(route('admin.members.delete-registration', $participant), [
+                'email' => $participant->email,
+            ])
             ->assertSessionHasErrors('registration');
         $this->post(route('admin.members.resend-verification', $participant))
             ->assertInertiaFlash('toast.type', 'error');
@@ -282,7 +322,9 @@ class AdminMemberVerificationTest extends TestCase
         ];
 
         foreach ($ineligible as $member) {
-            $this->delete(route('admin.members.delete-registration', $member))
+            $this->delete(route('admin.members.delete-registration', $member), [
+                'email' => $member->email,
+            ])
                 ->assertSessionHasErrors('registration');
             $this->post(route('admin.members.resend-verification', $member))
                 ->assertInertiaFlash('toast.type', 'error');
@@ -290,7 +332,9 @@ class AdminMemberVerificationTest extends TestCase
         }
 
         config(['fortify.require_email_verification' => false]);
-        $this->delete(route('admin.members.delete-registration', $participant))
+        $this->delete(route('admin.members.delete-registration', $participant), [
+            'email' => $participant->email,
+        ])
             ->assertSessionHasErrors('registration');
         $this->post(route('admin.members.resend-verification', $participant))
             ->assertInertiaFlash('toast.type', 'error');

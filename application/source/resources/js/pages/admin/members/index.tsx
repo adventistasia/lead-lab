@@ -154,7 +154,9 @@ export default function AdminMembers({
     const [resendingMemberId, setResendingMemberId] = useState<number | null>(
         null,
     );
-    const deleteForm = useForm<{ registration?: string }>({});
+    const deleteForm = useForm<{ email: string; registration?: string }>({
+        email: '',
+    });
     const roleForm = useForm<{ role: MemberRole }>({
         role: 'participant',
     });
@@ -743,6 +745,10 @@ export default function AdminMembers({
                                                                 }
                                                                 onClick={() => {
                                                                     deleteForm.clearErrors();
+                                                                    deleteForm.setData(
+                                                                        'email',
+                                                                        member.email,
+                                                                    );
                                                                     setRegistrationToDelete(
                                                                         member,
                                                                     );

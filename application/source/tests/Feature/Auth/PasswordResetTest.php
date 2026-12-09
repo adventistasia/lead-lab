@@ -337,6 +337,29 @@ class PasswordResetTest extends TestCase
         $this->assertTrue(Hash::check('Fresh-password1!', $user->refresh()->password));
     }
 
+    public function test_rollback_preparation_clears_legacy_tokens_and_preserves_account_tokens(): void
+    {
+        $user = User::factory()->create();
+        $legacyBroker = (new PasswordBrokerManager($this->app))->broker();
+        $legacyToken = $legacyBroker->createToken($user);
+        $olderAccountToken = Password::broker()->createToken($user);
+
+        $user->forceFill(['password' => 'Changed-password1!'])->save();
+        $user->refresh();
+        $this->assertFalse(Password::broker()->tokenExists($user, $olderAccountToken));
+
+        $accountToken = Password::broker()->createToken($user);
+
+        $this->assertTrue($legacyBroker->tokenExists($user, $legacyToken));
+        $this->assertTrue(Password::broker()->tokenExists($user, $accountToken));
+
+        $this->artisan('auth:clear-legacy-reset-tokens')->assertSuccessful();
+
+        $this->assertDatabaseEmpty(config('auth.passwords.users.table'));
+        $this->assertFalse($legacyBroker->tokenExists($user, $legacyToken));
+        $this->assertTrue(Password::broker()->tokenExists($user, $accountToken));
+    }
+
     public function test_account_reset_tokens_without_a_password_version_are_rejected(): void
     {
         $user = User::factory()->create();

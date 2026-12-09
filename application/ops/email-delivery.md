@@ -13,7 +13,7 @@
 | Calendar event reminder | Active, approved, email-verified participants and administrators | Enabled event offset: 3 days, 1 day, or 15 minutes | Queued email with recipient-local date and time, duplicate prevention, and retry tracking |
 | Announcement publication | Active, approved, email-verified participants, moderators, and administrators | First manual publication of an announcement | One queued email per announcement and recipient with the title, summary, and protected detail link; edits, pin changes, and republishing an archived announcement do not resend; pending or queued delivery is cancelled on archive |
 
-The account-scoped password reset migration invalidates outstanding email-only links at deployment. Users can request a fresh link. Each account-scoped link is bound to the password version at issue time, so a password reset during an [image-only rollback](../deploy/README.md#rollback) invalidates older account-scoped links when the updated image returns. Users can request a fresh link after redeployment.
+The account-scoped password reset migration invalidates outstanding email-only links at deployment. Before each [image-only rollback](../deploy/README.md#rollback), the rollback script clears the legacy email-keyed reset-token table. Each account-scoped link is bound to the password version at issue time, so a password reset during rollback invalidates older account-scoped links when the updated image returns. Users can request a fresh link after redeployment.
 
 ## Current Configuration
 
