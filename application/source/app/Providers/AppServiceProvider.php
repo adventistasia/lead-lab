@@ -2,8 +2,10 @@
 
 namespace App\Providers;
 
+use App\Auth\AccountPasswordBrokerManager;
 use App\Rules\PasswordCharacterTypes;
 use Carbon\CarbonImmutable;
+use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\ServiceProvider;
@@ -18,7 +20,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->extend(
+            'auth.password',
+            fn ($manager, Application $app) => new AccountPasswordBrokerManager($app),
+        );
     }
 
     /**

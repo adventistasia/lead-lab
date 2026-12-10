@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Notifications\NewParticipantRegistrationNotification;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\URL;
 use Laravel\Fortify\Features;
@@ -27,6 +28,27 @@ class RegistrationTest extends TestCase
         $response = $this->get(route('register'));
 
         $response->assertOk();
+    }
+
+    public function test_worker_discards_a_legacy_admin_alert_for_a_deleted_participant(): void
+    {
+        config(['queue.default' => 'database']);
+        $admin = User::factory()->create(['role' => 'admin']);
+        $participant = User::factory()->unverified()->create();
+        $admin->notify(new NewParticipantRegistrationNotification($participant));
+
+        $job = DB::table('jobs')->sole();
+        $payload = json_decode($job->payload, true, flags: JSON_THROW_ON_ERROR);
+        unset($payload['deleteWhenMissingModels']);
+        DB::table('jobs')->where('id', $job->id)
+            ->update(['payload' => json_encode($payload, JSON_THROW_ON_ERROR)]);
+
+        $participant->delete();
+
+        $this->artisan('queue:work', ['connection' => 'database', '--once' => true])
+            ->assertSuccessful();
+        $this->assertDatabaseCount('jobs', 0);
+        $this->assertDatabaseCount('failed_jobs', 0);
     }
 
     public function test_new_users_register_as_pending_participants(): void

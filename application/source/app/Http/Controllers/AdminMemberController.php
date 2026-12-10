@@ -7,9 +7,12 @@ use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
 class AdminMemberController
 {
@@ -23,15 +26,7 @@ class AdminMemberController
 
     public function index(Request $request): Response
     {
-        $filters = $request->validate([
-            'search' => ['nullable', 'string', 'max:120'],
-            'state' => ['nullable', 'string', Rule::in([
-                self::STATE_ACTIVE,
-                self::STATE_PENDING_EMAIL_VERIFICATION,
-                self::STATE_PENDING_ADMIN_ACCEPTANCE,
-                self::STATE_REVOKED,
-            ])],
-        ]);
+        $filters = $this->validateFilters($request);
         $search = trim((string) ($filters['search'] ?? ''));
         $state = $filters['state'] ?? self::STATE_ACTIVE;
         $emailVerificationRequired = (bool) config('fortify.require_email_verification');
@@ -138,6 +133,137 @@ class AdminMemberController
         return $emailVerificationRequired
             ? $query->whereNotNull('email_verified_at')
             : $query;
+    }
+
+    /** @return array{search?: string|null, state?: string|null} */
+    private function validateFilters(Request $request): array
+    {
+        return $request->validate([
+            'search' => ['nullable', 'string', 'max:120'],
+            'state' => ['nullable', 'string', Rule::in([
+                self::STATE_ACTIVE,
+                self::STATE_PENDING_EMAIL_VERIFICATION,
+                self::STATE_PENDING_ADMIN_ACCEPTANCE,
+                self::STATE_REVOKED,
+            ])],
+        ]);
+    }
+
+    public function deleteRegistration(Request $request, string $user): RedirectResponse
+    {
+        $filters = $this->validateFilters($request);
+        $registration = User::query()->find($user);
+
+        if ($registration === null) {
+            return $this->missingRegistration($filters);
+        }
+
+        $email = $request->validate([
+            'email' => ['required', 'string', 'email', 'max:255'],
+        ])['email'];
+
+        $deleted = DB::transaction(function () use ($request, $registration, $email): bool {
+            $currentRegistration = $this->pendingVerificationRegistration($registration->id)
+                ->lockForUpdate()
+                ->first();
+
+            if ($currentRegistration === null || $currentRegistration->email !== $email) {
+                return false;
+            }
+
+            if (! $currentRegistration->delete()) {
+                return false;
+            }
+
+            Password::broker(config('fortify.passwords'))->deleteToken($currentRegistration);
+            DB::table(config('auth.passwords.users.table'))
+                ->where('email', $currentRegistration->email)
+                ->delete();
+            ActivityLog::record($request->user(), 'pending_registration_deleted', $currentRegistration);
+
+            return true;
+        });
+
+        if (! $deleted) {
+            if (! User::query()->whereKey($user)->exists()) {
+                return $this->missingRegistration($filters);
+            }
+
+            return back()->withErrors([
+                'registration' => 'The registration changed or is no longer awaiting email verification. Review the participant before trying again.',
+            ]);
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Pending registration deleted.']);
+
+        return $this->pendingVerificationList($filters);
+    }
+
+    public function resendVerification(Request $request, string $user): RedirectResponse
+    {
+        $filters = $this->validateFilters($request);
+        $email = $request->validate([
+            'email' => ['required', 'string', 'email', 'max:255'],
+        ])['email'];
+        $registration = $this->pendingVerificationRegistration($user)->first();
+
+        if ($registration === null) {
+            return $this->missingRegistration($filters);
+        }
+
+        if ($registration->email !== $email) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => 'The participant email changed. Review the updated address before resending.',
+            ]);
+
+            return $this->pendingVerificationList($filters);
+        }
+
+        try {
+            $registration->sendEmailVerificationNotification();
+        } catch (TransportExceptionInterface) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => 'Could not send the verification email. Please try again.',
+            ]);
+
+            return back();
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Verification email sent.']);
+
+        return back();
+    }
+
+    /** @param array{search?: string|null, state?: string|null} $filters */
+    private function missingRegistration(array $filters): RedirectResponse
+    {
+        Inertia::flash('toast', [
+            'type' => 'error',
+            'message' => 'This participant is no longer awaiting email verification.',
+        ]);
+
+        return $this->pendingVerificationList($filters);
+    }
+
+    /** @param array{search?: string|null, state?: string|null} $filters */
+    private function pendingVerificationList(array $filters): RedirectResponse
+    {
+        return to_route('admin.members.index', [
+            'state' => $filters['state'] ?? self::STATE_PENDING_EMAIL_VERIFICATION,
+            'search' => $filters['search'] ?? null,
+        ]);
+    }
+
+    /** @return Builder<User> */
+    private function pendingVerificationRegistration(int|string $userId): Builder
+    {
+        return $this->applyStateFilter(
+            User::query()->whereKey($userId)->where('role', 'participant'),
+            self::STATE_PENDING_EMAIL_VERIFICATION,
+            (bool) config('fortify.require_email_verification'),
+        );
     }
 
     public function updateStatus(Request $request, User $user): RedirectResponse

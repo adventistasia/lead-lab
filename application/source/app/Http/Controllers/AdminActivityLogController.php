@@ -24,6 +24,7 @@ class AdminActivityLogController
     /** @var array<string, string> */
     private const ACTION_LABELS = [
         'participant_registered' => 'Participant registered',
+        'pending_registration_deleted' => 'Pending registration deleted',
         'password_reset' => 'Password reset',
         'signed_in' => 'Signed in',
         'signed_out' => 'Signed out',
